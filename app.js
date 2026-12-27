@@ -1,0 +1,103 @@
+import {Shop, Problem, LANES} from "./shop.js";
+const $ = i => document.getElementById(i), say = t => { $("say").textContent = t; };
+// el("p.soft", "text", child…): text always goes in as text, never as markup
+const el = (tag, ...kids) => { const [t, ...c] = tag.split("."), e = document.createElement(t); if (c.length) e.className = c.join(" "); e.append(...kids.filter(k => k != null && k !== "")); return e; };
+const time = v => new Date(v).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}), num = n => Number(n).toLocaleString(), money = n => "$" + Number(n).toFixed(2);
+const keep = { get: k => { try { return JSON.parse(localStorage.getItem("mt-" + k)); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem("mt-" + k) : localStorage.setItem("mt-" + k, JSON.stringify(v)); return true; } catch { return false; } } };
+let shop = null, now = {missing: []}, checked = 0, loading = null, shown = "", tab = "designs";
+const pics = {}, drafts = keep.get("drafts") || {}, log = keep.get("log") || [];
+
+async function act(what, run) {
+  say("Working…");
+  let note, ok = true; try { note = await run(); } catch (e) { ok = false; note = e instanceof Problem ? e.message : "Something went wrong. Nothing more was sent."; }
+  say(note); log.unshift({what, note, ok, at: Date.now()}); log.length = Math.min(log.length, 20); keep.set("log", log); return ok;
+}
+// two taps for anything that changes the shop
+function sure(b, ask, go) {
+  const was = b.textContent; let t = 0;
+  b.onclick = async () => {
+    if (!t) { b.textContent = ask; t = setTimeout(() => { t = 0; b.textContent = was; }, 5000); return; }
+    clearTimeout(t); t = 0; b.disabled = true; b.textContent = "Working…"; await go(); await load(true); b.disabled = false; b.textContent = was;
+  };
+  return b;
+}
+async function picture(path, spot, alt) {
+  try {
+    pics[path] ||= URL.createObjectURL(new Blob([await shop.picture(path)], {type: "image/jpeg"}));
+    const i = el("img"); i.alt = alt; i.src = pics[path]; await i.decode(); spot.replaceWith(i);
+  } catch { spot.textContent = "Couldn't load the picture. Tap to try again."; spot.onclick = () => { spot.onclick = null; delete pics[path]; spot.textContent = "Loading picture"; picture(path, spot, alt); }; }
+}
+function card(d) {
+  const a = el("article"), main = d.pics.find(p => p[0] === "mockup") || d.pics[0], words = d.words !== "(no words)";
+  if (main) { const w = el("div.wait", "Loading picture"); a.append(w); picture(main[1], w, d.title); }
+  a.append(el("h3", words ? d.words : d.title), words ? el("p.soft", d.title) : "", el("p.small.soft", [d.kind, d.price, d.quality].filter(Boolean).join(" · ")));
+  if (d.fix) a.append(el("p.note", "You asked: " + d.fix));
+  if (d.choice) { a.append(el("p.note", {Approve: "Approved", Reject: "Rejected", Hold: "On hold"}[d.choice])); if (d.choice !== "Hold") return a; }
+  const acts = el("div.acts"), name = words ? d.words : d.title, fix = el("button", "Fix this"), no = el("button", "Reject"), yes = el("button.go.wide", "Approve");
+  sure(yes, d.kind === "Blanket" ? `Tap again to list it${d.price ? " at " + d.price : ""}` : "Tap again to approve", () => act("Approve " + name, () => shop.decide(d, "Approve")));
+  sure(no, "Tap again to reject", () => act("Reject " + name, () => shop.decide(d, "Reject")));
+  fix.onclick = () => {
+    const w = el("div.wide"), t = el("textarea"), go = el("button.go", "Send note"); t.placeholder = "What should change?"; t.setAttribute("aria-label", "What should change?"); t.value = drafts[d.slug] || "";
+    t.oninput = () => { drafts[d.slug] = t.value; keep.set("drafts", drafts); }; go.style.cssText = "width:100%;margin-top:8px";
+    go.onclick = async () => { if (!t.value.trim()) return t.focus(); go.disabled = true; if (await act("Fix " + name, () => shop.fix(d, t.value))) { delete drafts[d.slug]; keep.set("drafts", drafts); w.remove(); await load(true); } else go.disabled = false; };
+    w.append(t, go); fix.disabled = true; acts.append(w); t.focus();
+  };
+  acts.append(yes, fix, no); a.append(acts);
+  const more = d.pics.filter(p => p !== main);
+  if (more.length) { const s = el("details", el("summary", "Close-ups at full print size")); s.style.marginTop = "14px"; s.ontoggle = () => { if (s.open && s.children.length === 1) for (const p of more) { const w = el("div.wait", "Loading picture"); w.style.marginTop = "10px"; s.append(w); picture(p[1], w, "Close-ups of " + d.title); } }; a.append(s); }
+  return a;
+}
+const row = (a, b, cls = "") => el("div.row" + cls, el("b", a), el("span", b));
+function draw() {
+  const n = now, key = JSON.stringify([n.designs, n.missing.includes("designs")]);
+  if ((n.designs || n.missing.includes("designs")) && key !== shown && !$("designs").querySelector("textarea")) {   // never redraw under a note being typed
+    shown = key; const list = n.designs || [], open = list.filter(d => !["Approve", "Reject"].includes(d.choice)).length;
+    $("t1").textContent = open ? `Designs (${open})` : "Designs";
+    $("designs").replaceChildren(...(list.length ? list.map(card) : [el("div.empty", ...(n.designs ? [el("b", "Nothing waiting for you"), el("p.soft", "New designs show up here with Approve, Fix this and Reject.")] : [el("b", "Couldn't read the designs"), el("p.soft", "Tap Refresh to try again.")]))]));
+  }
+  const out = [], count = (name, x) => { const i = el("i"); i.style.width = Math.min(100, 100 * x.today / x.goal) + "%"; return el("div.count", el("div", el("b", name), el("p", el("strong", num(x.today)), el("span.soft", " of " + num(x.goal)))), el("div.bar", i)); };
+  if (n.lanes) {
+    const o = x => `${x.orders} · ${money(x.sales)}`, used = x => `${num(x[0])} of ${num(x[1])} used`;
+    out.push(el("h2", "Listed today"), count("White mugs", n.lanes.white), count("Black mug sayings", n.lanes.black), row("Blankets", num(n.blankets)), el("h2", "Orders, both stores"), row("Today", o(n.orders.today)), row("Last 7 days", o(n.orders.week)), el("h2", "Room left"), row("Amazon this week", used(n.week)), row("Shopify", used(n.shopify)));
+  }
+  if (n.trouble?.length) out.push(el("h2", "Needs a look"), ...n.trouble.map(t => row(t.name + " stopped with a problem", time(t.at), ".bad")));
+  if (n.running) out.push(el("h2", "Running now"), ...(n.running.length ? n.running.map(r => row(r.name, r.waiting ? "in line" : "since " + time(r.since))) : [el("p.soft", "Nothing right now.")]));
+  if (n.next?.length) out.push(el("h2", "Coming up"), ...n.next.map(x => row(x.name, time(x.at))));
+  if (n.missing.length) out.push(el("p.note", "Couldn't read: " + n.missing.join(", ") + "."));
+  $("today").replaceChildren(...out);
+  if (n.lanes) $("lanes").replaceChildren(...Object.entries(LANES).map(([lane, [name]]) => { const on = n.lanes[lane].on, b = el("button", on ? "Pause" : "Start");
+    sure(b, on ? "Tap again to pause" : "Tap again to start", () => act((on ? "Pause " : "Start ") + name.toLowerCase(), () => shop.turn(lane, !on))); return el("div.row", el("div", el("b", name), el("p" + (on ? ".on" : ".off"), on ? "On" : "Paused")), b); }));
+  $("log").replaceChildren(...(log.length ? log.slice(0, 8).map(l => el("div.row" + (l.ok ? "" : ".bad"), el("div", el("b", l.what), el("p.small.soft", l.note)), el("span", time(l.at)))) : [el("p.soft", "Nothing yet.")]));
+  fresh();
+}
+function fresh() { const m = Math.round((Date.now() - checked) / 6e4); $("fresh").textContent = !shop ? "" : loading ? "Checking the shop…" : !checked ? "" : m < 1 ? "Up to date" : m < 60 ? `Checked ${m} min ago` : "Checked at " + time(checked); }
+async function load(again) {
+  if (loading) { await loading; if (!again) return; }
+  const s = shop, next = {missing: []}; let gone = false;
+  loading = (async () => {
+    const part = async (name, fn) => { try { Object.assign(next, await fn()); } catch (e) { next.missing.push(name); if (e.status === 401) gone = true; else if (e instanceof Problem) say(e.message); } };   // one part that can't be read must not blank the app
+    await Promise.all([part("designs", async () => ({designs: await s.designs()})), part("numbers", () => s.numbers()), part("jobs", () => s.jobs()), part("what's next", async () => ({next: await s.next()}))]);
+  })();
+  fresh(); await loading; loading = null; if (s !== shop) return;
+  if (gone) return signout("GitHub no longer accepts this key. Make a new one.");
+  if (next.missing.length < 4) checked = Date.now(); now = {...now, ...next}; draw();
+}
+function show(t) { tab = t; document.querySelectorAll("nav button").forEach(b => { b.setAttribute("aria-selected", b.dataset.tab === t); $(b.dataset.tab).hidden = !shop || b.dataset.tab !== t; }); $("head").textContent = shop ? {designs: "Designs", today: "Today", controls: "Controls"}[t] : "MugsnTees"; scrollTo(0, 0); }
+function start(s) { shop = s; $("signin").hidden = true; document.querySelector("nav").hidden = $("refresh").hidden = false; say(""); show(tab); draw(); load(); }
+function signout(why) { keep.set("key", null); keep.set("repo", null); shop = null; now = {missing: []}; shown = ""; checked = 0; for (const p in pics) { URL.revokeObjectURL(pics[p]); delete pics[p]; } for (const i of ["designs", "today", "lanes"]) $(i).replaceChildren(); document.querySelector("nav").hidden = $("refresh").hidden = true; $("signin").hidden = false; show("designs"); fresh(); say(why); }
+
+$("make").href = "https://github.com/settings/personal-access-tokens/new?" + new URLSearchParams({name: "MugsnTees phone app", description: "Approve designs, pause and start listing from my phone.", expires_in: "366", contents: "write", issues: "write", actions: "read"});
+$("keyform").onsubmit = async e => {
+  e.preventDefault(); const k = $("key").value.trim(), b = e.target.querySelector("button");
+  if (!/^github_pat_\w{20,}$/.test(k)) return say(k.startsWith("ghp_") ? "That's an older kind of key that opens everything. Use the button above to make one for the shop only." : "That doesn't look like the key. It starts with github_pat_.");
+  b.disabled = true; say("Checking the key…");
+  try { const s = await Shop.open(k); $("key").value = ""; if (!keep.set("key", k) || !keep.set("repo", s.repo)) say("This browser won't remember the key."); start(s); } catch (x) { say(x instanceof Problem ? x.message : "Couldn't check the key. Try again."); }
+  b.disabled = false;
+};
+document.querySelectorAll("nav button").forEach(b => { b.onclick = () => show(b.dataset.tab); });
+$("refresh").onclick = async () => { $("refresh").disabled = true; say(""); await load(); $("refresh").disabled = false; };
+{ const b = $("out"); let t = 0; b.onclick = () => { if (!t) { b.textContent = "Tap again to remove it"; t = setTimeout(() => { t = 0; b.textContent = "Remove the key from this phone"; }, 5000); return; } clearTimeout(t); t = 0; b.textContent = "Remove the key from this phone"; signout("Removed. To stop the key for good, delete it on GitHub too."); }; }
+const due = () => { if (shop && document.visibilityState === "visible" && !loading && Date.now() - checked > 12e4) load(); fresh(); };
+setInterval(due, 30000); document.addEventListener("visibilitychange", due);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+{ const k = keep.get("key"), r = keep.get("repo"); if (k && r) start(new Shop(k, r)); else { $("signin").hidden = false; show("designs"); } }

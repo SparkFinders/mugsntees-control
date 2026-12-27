@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121315" media="(prefers-color-scheme: dark)">
+<title>MugsnTees</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="app.css"></head><body>
+<header><div><h1 id="head">MugsnTees</h1><p id="fresh" class="soft small"></p></div><button id="refresh" hidden>Refresh</button></header>
+<main><p id="say" class="small" role="status"></p>
+<section id="signin" hidden>
+  <p>This app needs your own GitHub key. It works on one project only, stays on this phone, and you can delete it on GitHub at any time.</p>
+  <ol>
+    <li><a class="btn go" id="make" target="_blank" rel="noopener noreferrer">Make the key on GitHub</a></li>
+    <li>Under <b>Repository access</b> choose <b>Only select repositories</b>, then pick the shop's project. The rest is filled in.</li>
+    <li>Tap <b>Generate token</b> and copy it.</li>
+    <li>Paste it here.</li>
+  </ol>
+  <form id="keyform"><label for="key">Your GitHub key</label><input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…"><button class="go" style="width:100%">Open the app</button></form>
+  <p class="small soft" style="margin-top:14px">Never paste this key anywhere else, chats included.</p>
+</section>
+<section id="designs" hidden></section>
+<section id="today" hidden></section>
+<section id="controls" hidden>
+  <h2>Listing</h2><div id="lanes"></div>
+  <p class="small soft" style="margin-top:10px">Pausing white mugs also holds the black ones. Blankets need no switch: none is listed until you approve it.</p>
+  <h2>Talk to Claude</h2><a class="btn go" style="width:100%" target="_blank" rel="noopener noreferrer" href="https://claude.ai/code">Open Claude</a>
+  <h2>What you did</h2><div id="log"></div>
+  <h2>This phone</h2><button id="out" style="width:100%">Remove the key from this phone</button>
+</section></main>
+<nav role="tablist" hidden>
+<button role="tab" data-tab="designs" aria-selected="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m4 17 5-5 4 4 3-3 4 4"/></svg><span id="t1">Designs</span></button>
+<button role="tab" data-tab="today" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M5 20v-7M12 20V5M19 20v-10"/></svg>Today</button>
+<button role="tab" data-tab="controls" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/></svg>Controls</button>
+</nav>
+<script type="module" src="app.js"></script></body></html>
