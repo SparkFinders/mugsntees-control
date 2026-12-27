@@ -7,7 +7,14 @@ export const LANES = {   // name, and the one true/false it changes in the setti
   black: ["Black mugs", /^( "black_lane": \{\s*"running": )(true|false)/m, c => c.black_lane]};
 const JOBS = {"Amazon bulk lister": "Listing mugs", "Black mug lane": "Listing black mugs", "Shopify catalogue sync": "Copying listings to Shopify", "Shopify lifestyle photos": "Shopify photos",
   "Publish approved blanket": "Publishing a blanket", "Approve daily blankets": "Saving your blanket decisions", "Amazon learning runner": "Checking what sells", "Amazon dashboard data": "Updating the numbers",
-  "Free illustrations (FLUX on the owner's PC)": "Drawing on your PC", "Amazon daily health check": "Amazon health check", "Amazon trademark screen": "Trademark check", "Amazon handling time": "Checking 5-day handling", "Shopify storefront": "Shopify store upkeep"};
+  "Free illustrations (FLUX on the owner's PC)": "Drawing on your PC", "Amazon daily health check": "Amazon health check", "Amazon trademark screen": "Trademark check", "Amazon handling time": "Checking 5-day handling", "Shopify storefront": "Shopify store upkeep", "Approve picture mugs": "Listing your approved mugs", "Amazon remove designs": "Removing listings from Amazon"};
+// The live view: job steps and saves in plain words. Housekeeping steps are left out of what it says, not out of the bar.
+const STEPS = [[/^List a batch on Amazon/, "Listing mugs on Amazon"], [/^Finish listings on Amazon/, "Adding details and search words on Amazon"], [/^List the next black mugs/, "Listing black mugs and setting photos"], [/^List the approved mugs/, "Listing your approved mugs"],
+  [/^Publish next products to Shopify/, "Copying mugs to Shopify"], [/^New designs straight to Shopify/, "Adding new designs to Shopify"], [/^New product types/, "Checking other products"], [/lifestyle photos/i, "Adding lifestyle photos"], [/^Today's listing plan/, "Planning today's mugs"], [/^Run review-lane/, "Reading new sayings before they're listed"],
+  [/^(Save|Saving)\b/, "Saving the work"], [/^Redraw waiting/, "Redrawing older mugs"], [/^Refresh dashboard/, "Updating the numbers"], [/^Refresh collection covers/, "Updating shop covers"], [/^(Set up job|Run (actions|pip|echo|claude|git|python3 (-m unittest|amazon\/mug_workflow))|Verify|Install|Set who)/, "Getting ready"], [/^(Clean|Post |Complete|Start the|Keep going)/, "Finishing up"]];
+const SAVES = [[/^shopify photos/, "New photos on Shopify"], [/^shopify sync/, "More mugs copied to Shopify"], [/^amazon: validated batch state/, "A batch of mugs listed on Amazon"], [/^amazon: black mug lane/, "Black mugs listed"], [/^learning runner/, "Checked what sells"], [/^blankets: owner decisions/, "Your blanket decisions saved"], [/^amazon: publish blankets/, "Blankets listed"],
+  [/^blankets: daily drafts/, "New blankets ready to review"], [/^mugs: new designs/, "New mugs ready to review"], [/^mugs: owner decisions/, "Your mug decisions saved"], [/^(mugs: (publish|photos)|amazon: publish picture mugs)/, "Picture mugs listed"], [/^amazon: general funny sayings/, "New funny sayings written"], [/^review lane .*?: (\d+) approved/, "$1 sayings passed review"], [/^amazon: dashboard data/, "Numbers updated"], [/^amazon: owner (started|paused) (.*) from/, "You $1 $2"]];
+const words = (list, t) => { const f = list.find(([r]) => r.test(t)); return f && f[1].replace(/\$(\d)/g, (_, n) => t.match(f[0])[n]); };
 const QUIET = ["GEEKOM clock", "GEEKOM disk space", "POD automation"];
 const SOON = {"lister-kickoff": "First mugs of the day", "review-lane": "Mug review", "funny-writer": "Writing new sayings", "daily-review": "Daily quality review", "shirt-writer": "Writing shirts",
   "market-scan": "Market scan", "weekly-review": "Weekly sales review", "handling-time": "Checking 5-day handling", "blanket-director": "Picking blanket art", "black-lane": "Next black mugs"};
@@ -18,12 +25,13 @@ const unb64 = t => new TextDecoder("utf-8", {ignoreBOM: true}).decode(Uint8Array
 const pacific = d => new Intl.DateTimeFormat("en-CA", {timeZone: "America/Los_Angeles"}).format(d);
 
 export class Shop {
-  constructor(key, repo) { this.key = key; this.repo = repo; }
-  async call(path, {method = "GET", body, raw} = {}) {
-    let r;
-    try { r = await fetch(API + path, {method, cache: "no-store", headers: {Authorization: "Bearer " + this.key, Accept: raw ? "application/vnd.github.raw" : "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}, body: body && JSON.stringify(body)}); }
+  constructor(key, repo) { this.key = key; this.repo = repo; this.seen = new Map(); }
+  async call(path, {method = "GET", body, raw, watch} = {}) {   // watch: asked often; GitHub answers "same as before" for free
+    let r; const old = watch && this.seen.get(path);
+    try { r = await fetch(API + path, {method, cache: "no-store", headers: {Authorization: "Bearer " + this.key, Accept: raw ? "application/vnd.github.raw" : "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", ...(old && {"If-None-Match": old.tag})}, body: body && JSON.stringify(body)}); }
     catch { throw new Problem("No connection. Check your signal and try again."); }
-    if (r.ok) return raw ? r.blob() : r.json();
+    if (r.status === 304 && old) return old.data;
+    if (r.ok) { const data = await (raw ? r.blob() : r.json()), tag = r.headers.get("etag"); if (watch && tag) { this.seen.delete(path); this.seen.set(path, {tag, data}); if (this.seen.size > 40) this.seen.delete(this.seen.keys().next().value); } return data; }
     const e = new Problem(r.status === 401 ? "GitHub no longer accepts this key. Make a new one." : r.status === 429 || r.headers.get("x-ratelimit-remaining") === "0" ? "GitHub asked for a short break. Try again in a few minutes."
       : r.status === 403 || r.status === 404 ? "This key isn't allowed to do that." : `GitHub answered with an error (${r.status}).`);
     e.status = r.status; throw e;
@@ -51,7 +59,7 @@ export class Shop {
   async decide(d, choice) {
     for (let n = 0; n < 4; n++) {   // two taps close together edit the same review: check that this one stayed
       const i = await this.review(d), mine = [...i.body.matchAll(box())].filter(m => m[3] === d.slug && m[1] !== " ").map(m => m[2]);
-      if (mine.length === 1 && mine[0] === choice) return choice === "Reject" ? "Rejected. It won't be listed." : d.kind === "Blanket" ? "Approved. It's being listed on Shopify and Amazon now." : "Approved. Claude will list it next.";
+      if (mine.length === 1 && mine[0] === choice) return choice === "Reject" ? "Rejected. It won't be listed." : d.kind === "Blanket" ? "Approved. It's being listed on Shopify and Amazon now." : "Approved. It's being listed on Shopify and Amazon now. Photos follow within a few hours.";
       const other = choice === "Approve" ? "Reject" : "Approve";
       if (mine.includes(other)) throw new Problem(`You already chose ${other} for this one.`);
       await this.on(`issues/${i.number}`, {method: "PATCH", body: {body: i.body.replace(box(), (all, m, what, slug) => slug === d.slug ? `- [${what === choice ? "x" : " "}] ${what} \`${slug}\`` : all)}});
@@ -85,7 +93,7 @@ export class Shop {
       for (const part of (i.body || "").split(/^---\s*$/m).slice(1)) {
         const boxes = [...part.matchAll(box())]; if (!boxes.length) continue;
         const slug = boxes[0][3], lines = part.split("\n").map(l => l.trim()).filter(Boolean), asked = notes.filter(n => n.startsWith(`${FIX} \`${slug}\`: `)).pop();
-        out.push({slug, kind, issue: i.number, price: i.body.match(/\$\d+(?:\.\d\d)?/)?.[0] || "", words: lines[0].replace(/^#+\s*/, ""), title: lines[1] || "", quality: (lines.find(l => l.startsWith("Print quality:")) || "").replace("Print quality: ", ""),
+        out.push({slug, kind, issue: i.number, price: (part.match(/\$\d+(?:\.\d\d)?/) || i.body.match(/\$\d+(?:\.\d\d)?/))?.[0] || "", words: lines[0].replace(/^#+\s*/, ""), title: lines[1] || "", quality: (lines.find(l => l.startsWith("Print quality:")) || "").replace("Print quality: ", ""),
           choice: boxes.find(b => b[1] !== " ")?.[2] || "", fix: asked ? asked.slice(asked.indexOf(": ") + 2) : "",
           pics: [...part.matchAll(/!\[([a-z-]+)\]\(https:\/\/github\.com\/[^)]*?\/blob\/art-generated\/([^)?]+)/g)].map(m => [m[1], m[2]])});
       }
@@ -102,6 +110,24 @@ export class Shop {
       else if (["success", "failure", "timed_out"].includes(r.conclusion) && !seen.has(r.path)) { seen.add(r.path); if (r.conclusion !== "success" && Date.now() - Date.parse(r.updated_at) < 864e5) trouble.push({name: name(r), at: r.updated_at}); }
     }
     return {running, trouble};
+  }
+  // ---- live: what each job is doing this minute, what was just saved, and the newest listings
+  async live() {
+    const o = {watch: true}, [a, b, c2, commits] = await Promise.all([this.on("actions/runs?status=in_progress&per_page=30", o), this.on("actions/runs?status=queued&per_page=30", o), this.on("actions/runs?status=pending&per_page=30", o), this.on("commits?per_page=40", o)]);
+    const name = r => JOBS[r.name] || (r.display_title || r.name).replace("Claude job: ", "Claude: "), shown = r => !QUIET.includes(r.name);
+    const work = await Promise.all(a.workflow_runs.filter(shown).map(async r => {
+      const jobs = (await this.on(`actions/runs/${r.id}/jobs?per_page=30`, o)).jobs, j = jobs.find(j => j.status === "in_progress") || jobs[0], steps = j?.steps || [], at = steps.find(s => s.status === "in_progress");
+      return {id: r.id, name: name(r), since: r.run_started_at, step: at ? words(STEPS, at.name) || at.name.replace(/^Run /, "").replace(/\s*\([^)]*\)/g, "").slice(0, 80) : "Getting ready", stepSince: at?.started_at || "", done: steps.filter(s => s.status === "completed").length, of: steps.length, machine: j?.runner_name || ""};
+    }));
+    const feed = []; let last = "";
+    for (const c of commits) { const t = words(SAVES, c.commit.message.split("\n")[0]), at = c.commit.committer.date; if (t && t !== last) { feed.push({id: c.sha, text: t, at}); last = t; } }   // the same news twice in a row shows once
+    return {work: work.sort((x, y) => x.name.localeCompare(y.name)), line: [...b.workflow_runs, ...c2.workflow_runs].filter(r => shown(r) && Date.now() - Date.parse(r.created_at) < 864e5).map(name), feed: feed.slice(0, 15)};
+  }
+  async latest() {
+    const a = "amazon/", [st, black, mugs, blankets] = await Promise.all([this.json(a + "status.json"), this.json(a + "black_lane_open.json"), this.json(a + "picture_mug_listed.json"), this.json(a + "blanket_listed.json")]);
+    const pic = v => { const u = v && (v["context-2"] || v.front || v.left); return u?.startsWith("https://images.printify.com/") ? u : ""; }, rows = (o, n) => Object.values(o).slice(-n).reverse().map(r => r.shopify || r.amazon).filter(r => r?.published !== false);
+    const short = t => (t || "").replace(/^(Funny )?Black Coffee Mug /, "").replace(/ Throw Blanket.*$/, "").replace(/ Coffee Mug.*$/, "").replace(/( Funny.*)? Black$/, "");
+    return {pics: [...rows(black, 8), ...rows(mugs, 4)].map(r => ({title: short(r.title), pic: pic(r.views), day: r.date})).filter(r => r.pic), said: (st.recent || []).slice(-8).reverse().map(r => r.text.replaceAll(" / ", " ")), blankets: rows(blankets, 4).map(r => ({title: short(r.title), day: r.date}))};
   }
   async next(now = new Date()) {
     const [on, src] = await Promise.all([this.json("automation/claude_jobs/clock.json"), this.file("automation/claude_jobs/clock.py")]);

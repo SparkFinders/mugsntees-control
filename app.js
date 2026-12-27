@@ -34,7 +34,7 @@ function card(d) {
   if (d.fix) a.append(el("p.note", "You asked: " + d.fix));
   if (d.choice) { a.append(el("p.note", {Approve: "Approved", Reject: "Rejected", Hold: "On hold"}[d.choice])); if (d.choice !== "Hold") return a; }
   const acts = el("div.acts"), name = words ? d.words : d.title, fix = el("button", "Fix this"), no = el("button", "Reject"), yes = el("button.go.wide", "Approve");
-  sure(yes, d.kind === "Blanket" ? `Tap again to list it${d.price ? " at " + d.price : ""}` : "Tap again to approve", () => act("Approve " + name, () => shop.decide(d, "Approve")));
+  sure(yes, `Tap again to list it${d.price ? " at " + d.price : ""}`, () => act("Approve " + name, () => shop.decide(d, "Approve")));
   sure(no, "Tap again to reject", () => act("Reject " + name, () => shop.decide(d, "Reject")));
   fix.onclick = () => {
     const w = el("div.wide"), t = el("textarea"), go = el("button.go", "Send note"); t.placeholder = "What should change?"; t.setAttribute("aria-label", "What should change?"); t.value = drafts[d.slug] || "";
@@ -44,7 +44,7 @@ function card(d) {
   };
   acts.append(yes, fix, no); a.append(acts);
   const more = d.pics.filter(p => p !== main);
-  if (more.length) { const s = el("details", el("summary", "Close-ups at full print size")); s.style.marginTop = "14px"; s.ontoggle = () => { if (s.open && s.children.length === 1) for (const p of more) { const w = el("div.wait", "Loading picture"); w.style.marginTop = "10px"; s.append(w); picture(p[1], w, "Close-ups of " + d.title); } }; a.append(s); }
+  if (more.length) { const s = el("details", el("summary", d.kind === "Mug" ? "The art by itself" : "Close-ups at full print size")); s.style.marginTop = "14px"; s.ontoggle = () => { if (s.open && s.children.length === 1) for (const p of more) { const w = el("div.wait", "Loading picture"); w.style.marginTop = "10px"; s.append(w); picture(p[1], w, (d.kind === "Mug" ? "Art of " : "Close-ups of ") + d.title); } }; a.append(s); }
   return a;
 }
 const row = (a, b, cls = "") => el("div.row" + cls, el("b", a), el("span", b));
@@ -70,6 +70,28 @@ function draw() {
   $("log").replaceChildren(...(log.length ? log.slice(0, 8).map(l => el("div.row" + (l.ok ? "" : ".bad"), el("div", el("b", l.what), el("p.small.soft", l.note)), el("span", time(l.at)))) : [el("p.soft", "Nothing yet.")]));
   fresh();
 }
+const ago = v => { const m = Math.max(0, Math.round((Date.now() - Date.parse(v)) / 6e4)); return m < 1 ? "just now" : m < 60 ? m + " min ago" : time(v); }, lasts = v => { const m = Math.max(0, Math.floor((Date.now() - Date.parse(v)) / 6e4)); return m < 1 ? "under a minute" : m < 60 ? m + " min" : `${Math.floor(m / 60)} h ${m % 60} min`; };
+let live = null, watching = false, liveAt = 0, tried = 0, known = null, box = null;
+function drawLive() {
+  if (!live) return; const l = live, first = !known, isNew = f => !first && !known.has(f.id);
+  const jobs = l.work.map(w => { const i = el("i"); i.style.width = (w.of ? 100 * w.done / w.of : 0) + "%"; return el("div.count.job", el("div", el("b", w.name), el("span.soft.small", lasts(w.since))), el("p.small", w.step + (w.stepSince && Date.now() - Date.parse(w.stepSince) > 6e4 ? ", " + lasts(w.stepSince) + " so far" : "")), el("div.bar", i)); });
+  const top = el("p.pulse", l.work.length ? `${l.work.length} ${l.work.length === 1 ? "job" : "jobs"} working now` : "Nothing is working right now"); if (!l.work.length) top.className = "pulse off";
+  const news = l.feed.slice(0, 8).map(f => row(f.text, ago(f.at), isNew(f) ? ".new" : ""));
+  if (!box) { box = {top: el("div"), news: el("div"), pics: el("div")}; $("live").replaceChildren(box.top, box.news, box.pics); }
+  box.top.replaceChildren(top, ...jobs, ...(l.line.length ? [el("p.small.soft", "In line: " + [...new Set(l.line)].join(", "))] : []), ...(l.stale ? [el("p.note", l.stale)] : []));
+  box.news.replaceChildren(el("h2", "Just happened"), ...news); known = new Set(l.feed.map(f => f.id));
+  const key = JSON.stringify(l.latest); if (l.latest && box.key !== key) {   // pictures only when there are new ones, so the strip keeps its place
+    box.key = key; const strip = el("div.strip", ...l.latest.pics.map(p => { const i = el("img"); i.alt = p.title; i.loading = "lazy"; i.referrerPolicy = "no-referrer"; const f = el("figure", i, el("figcaption", p.title)); i.onerror = () => f.remove(); i.src = p.pic; return f; }));
+    box.pics.replaceChildren(el("h2", "Newest mugs"), strip, el("h2", "Newest white mug sayings"), ...l.latest.said.map(t => el("p.saying", t)), el("h2", "Newest blankets"), ...l.latest.blankets.map(b => row(b.title, new Date(b.day + "T12:00").toLocaleDateString([], {month: "short", day: "numeric"}))));
+  }
+}
+async function watch() {   // every 15 seconds, only while the Live tab is on screen
+  if (!shop || tab !== "live" || document.visibilityState !== "visible" || watching) return; watching = true; tried = Date.now(); const s = shop;
+  try { const n = await s.live(); if (s !== shop) return; const more = !live?.latest || n.feed[0]?.id !== live.feed[0]?.id ? await s.latest().catch(() => live?.latest) : live.latest; if (s !== shop) return; live = {...n, latest: more}; liveAt = Date.now(); drawLive(); }
+  catch (e) { if (s !== shop) return; if (e.status === 401) return signout("GitHub no longer accepts this key. Make a new one."); const why = e instanceof Problem ? e.message : "Couldn't read what's going on."; if (live) { live.stale = `${why} This is from ${time(liveAt)}.`; drawLive(); } else $("live").replaceChildren(el("p.note", why)); }
+  finally { watching = false; }
+}
+setInterval(() => { if (Date.now() - tried >= 14500) watch(); }, 5000); document.addEventListener("visibilitychange", () => watch());
 function fresh() { const m = Math.round((Date.now() - checked) / 6e4); $("fresh").textContent = !shop ? "" : loading ? "Checking the shop…" : !checked ? "" : m < 1 ? "Up to date" : m < 60 ? `Checked ${m} min ago` : "Checked at " + time(checked); }
 async function load(again) {
   if (loading) { await loading; if (!again) return; }
@@ -82,9 +104,9 @@ async function load(again) {
   if (gone) return signout("GitHub no longer accepts this key. Make a new one.");
   if (next.missing.length < 4) checked = Date.now(); now = {...now, ...next}; draw();
 }
-function show(t) { tab = t; document.querySelectorAll("nav button").forEach(b => { b.setAttribute("aria-selected", b.dataset.tab === t); $(b.dataset.tab).hidden = !shop || b.dataset.tab !== t; }); $("head").textContent = shop ? {designs: "Designs", today: "Today", controls: "Controls"}[t] : "MugsnTees"; scrollTo(0, 0); }
+function show(t) { tab = t; document.querySelectorAll("nav button").forEach(b => { b.setAttribute("aria-selected", b.dataset.tab === t); $(b.dataset.tab).hidden = !shop || b.dataset.tab !== t; }); $("head").textContent = shop ? {designs: "Designs", live: "Live", today: "Today", controls: "Controls"}[t] : "MugsnTees"; scrollTo(0, 0); if (t === "live" && shop) { if (!live && !$("live").children.length) $("live").replaceChildren(el("p.soft", "Looking at what's running…")); watch(); } }
 function start(s) { shop = s; $("signin").hidden = true; document.querySelector("nav").hidden = $("refresh").hidden = false; say(""); show(tab); draw(); load(); }
-function signout(why) { keep.set("key", null); keep.set("repo", null); shop = null; now = {missing: []}; shown = ""; checked = 0; for (const p in pics) { URL.revokeObjectURL(pics[p]); delete pics[p]; } for (const i of ["designs", "today", "lanes"]) $(i).replaceChildren(); document.querySelector("nav").hidden = $("refresh").hidden = true; $("signin").hidden = false; show("designs"); fresh(); say(why); tell(""); }
+function signout(why) { keep.set("key", null); keep.set("repo", null); shop = null; now = {missing: []}; live = known = box = null; shown = ""; checked = 0; for (const p in pics) { URL.revokeObjectURL(pics[p]); delete pics[p]; } for (const i of ["designs", "live", "today", "lanes"]) $(i).replaceChildren(); document.querySelector("nav").hidden = $("refresh").hidden = true; $("signin").hidden = false; show("designs"); fresh(); say(why); tell(""); }
 
 $("make").href = "https://github.com/settings/personal-access-tokens/new?" + new URLSearchParams({name: "MugsnTees phone app", description: "Approve designs, pause and start listing from my phone.", expires_in: "366", contents: "write", issues: "write", actions: "read"});
 const tell = t => { $("keysay").textContent = t; $("keysay").hidden = !t; if (t) $("keysay").scrollIntoView({block: "center"}); };   // right under the button, never behind the keyboard
@@ -100,7 +122,7 @@ $("keyform").onsubmit = async e => {
 };
 $("key").oninput = () => { if (/github_pat_\w{60,}/.test($("key").value)) $("keyform").requestSubmit(); };   // a pasted key opens the app by itself
 document.querySelectorAll("nav button").forEach(b => { b.onclick = () => show(b.dataset.tab); });
-$("refresh").onclick = async () => { $("refresh").disabled = true; say(""); await load(); $("refresh").disabled = false; };
+$("refresh").onclick = async () => { $("refresh").disabled = true; say(""); await Promise.all([load(), watch()]); $("refresh").disabled = false; };
 { const b = $("out"); let t = 0; b.onclick = () => { if (!t) { b.textContent = "Tap again to remove it"; t = setTimeout(() => { t = 0; b.textContent = "Remove the key from this phone"; }, 5000); return; } clearTimeout(t); t = 0; b.textContent = "Remove the key from this phone"; signout("Removed. To stop the key for good, delete it on GitHub too."); }; }
 const due = () => { if (shop && document.visibilityState === "visible" && !loading && Date.now() - checked > 12e4) load(); fresh(); };
 setInterval(due, 30000); document.addEventListener("visibilitychange", due);
