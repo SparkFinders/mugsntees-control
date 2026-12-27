@@ -84,16 +84,21 @@ async function load(again) {
 }
 function show(t) { tab = t; document.querySelectorAll("nav button").forEach(b => { b.setAttribute("aria-selected", b.dataset.tab === t); $(b.dataset.tab).hidden = !shop || b.dataset.tab !== t; }); $("head").textContent = shop ? {designs: "Designs", today: "Today", controls: "Controls"}[t] : "MugsnTees"; scrollTo(0, 0); }
 function start(s) { shop = s; $("signin").hidden = true; document.querySelector("nav").hidden = $("refresh").hidden = false; say(""); show(tab); draw(); load(); }
-function signout(why) { keep.set("key", null); keep.set("repo", null); shop = null; now = {missing: []}; shown = ""; checked = 0; for (const p in pics) { URL.revokeObjectURL(pics[p]); delete pics[p]; } for (const i of ["designs", "today", "lanes"]) $(i).replaceChildren(); document.querySelector("nav").hidden = $("refresh").hidden = true; $("signin").hidden = false; show("designs"); fresh(); say(why); }
+function signout(why) { keep.set("key", null); keep.set("repo", null); shop = null; now = {missing: []}; shown = ""; checked = 0; for (const p in pics) { URL.revokeObjectURL(pics[p]); delete pics[p]; } for (const i of ["designs", "today", "lanes"]) $(i).replaceChildren(); document.querySelector("nav").hidden = $("refresh").hidden = true; $("signin").hidden = false; show("designs"); fresh(); say(why); tell(""); }
 
 $("make").href = "https://github.com/settings/personal-access-tokens/new?" + new URLSearchParams({name: "MugsnTees phone app", description: "Approve designs, pause and start listing from my phone.", expires_in: "366", contents: "write", issues: "write", actions: "read"});
+const tell = t => { $("keysay").textContent = t; $("keysay").hidden = !t; if (t) $("keysay").scrollIntoView({block: "center"}); };   // right under the button, never behind the keyboard
 $("keyform").onsubmit = async e => {
-  e.preventDefault(); const k = $("key").value.trim(), b = e.target.querySelector("button");
-  if (!/^github_pat_\w{20,}$/.test(k)) return say(k.startsWith("ghp_") ? "That's an older kind of key that opens everything. Use the button above to make one for the shop only." : "That doesn't look like the key. It starts with github_pat_.");
-  b.disabled = true; say("Checking the key…");
-  try { const s = await Shop.open(k); $("key").value = ""; if (!keep.set("key", k) || !keep.set("repo", s.repo)) say("This browser won't remember the key."); start(s); } catch (x) { say(x instanceof Problem ? x.message : "Couldn't check the key. Try again."); }
-  b.disabled = false;
+  e.preventDefault(); const b = e.target.querySelector("button"), typed = $("key").value, k = typed.match(/github_pat_\w+/)?.[0] || ""; if (b.disabled) return;
+  $("key").blur();
+  if (!typed.trim()) return tell("The box is empty. Copy the key on GitHub, then press and hold in the box and choose Paste.");
+  if (k.length < 40) return tell(typed.includes("ghp_") ? "That's an older kind of key that opens everything. Use the red button above to make one for the shop only." : `That doesn't look like the whole key. It starts with github_pat_ and is about 93 characters long; this has ${typed.trim().length}.`);
+  b.disabled = true; b.textContent = "Checking the key…"; tell("");
+  try { const s = await Shop.open(k); $("key").value = ""; const kept = keep.set("key", k) && keep.set("repo", s.repo); start(s); if (!kept) say("This phone won't remember the key, so you'll be asked again next time."); }
+  catch (x) { tell(x instanceof Problem ? x.message : "Couldn't check the key: " + String(x?.message || x).slice(0, 120)); }
+  b.disabled = false; b.textContent = "Open the app";
 };
+$("key").oninput = () => { if (/github_pat_\w{60,}/.test($("key").value)) $("keyform").requestSubmit(); };   // a pasted key opens the app by itself
 document.querySelectorAll("nav button").forEach(b => { b.onclick = () => show(b.dataset.tab); });
 $("refresh").onclick = async () => { $("refresh").disabled = true; say(""); await load(); $("refresh").disabled = false; };
 { const b = $("out"); let t = 0; b.onclick = () => { if (!t) { b.textContent = "Tap again to remove it"; t = setTimeout(() => { t = 0; b.textContent = "Remove the key from this phone"; }, 5000); return; } clearTimeout(t); t = 0; b.textContent = "Remove the key from this phone"; signout("Removed. To stop the key for good, delete it on GitHub too."); }; }

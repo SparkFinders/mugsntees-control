@@ -36,8 +36,8 @@ export class Shop {
   // The key should open exactly one private project; that is the shop.
   static async open(key) {
     const s = new Shop(key), mine = (await s.call("/user/repos?visibility=private&per_page=20")).filter(r => r.private);
-    if (!mine.length) throw new Problem("This key can't see the shop's project. Pick it under Repository access and make the key again.");
-    if (mine.length > 1) throw new Problem("This key opens more than one private project. Make one for the shop's project only.");
+    if (!mine.length) throw new Problem("The key works, but it can't see the shop's project. On GitHub, open the key, choose Only select repositories, pick the project ending in -automation and save. Then paste it again.");
+    if (mine.length > 1) throw new Problem("The key works, but it opens more than one private project. On GitHub, open the key, choose Only select repositories, pick only the project ending in -automation and save. Then paste it again.");
     s.repo = mine[0].full_name; await s.json("amazon/control.json"); return s;
   }
 
