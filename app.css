@@ -45,7 +45,7 @@ dialog{border:0;padding:max(14px,env(safe-area-inset-top)) 18px calc(24px + env(
 dialog h2{font-size:22px;line-height:1.25;margin:16px 0 8px}dialog .top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 .big{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory}.big>*{flex:0 0 92%;scroll-snap-align:center;width:92%;aspect-ratio:1;object-fit:cover;border-radius:14px}
 .links{display:grid;gap:10px;margin-top:18px}
-nav button{font-size:13px;padding:4px 2px}
+nav button{font-size:12.5px;padding:4px 0;white-space:nowrap}
 .row.new{animation:fresh 4s}
 @keyframes fresh{from{background:rgba(46,158,91,.28)}to{background:transparent}}
 @media(prefers-reduced-motion:reduce){.pulse::before,.row.new{animation:none}}

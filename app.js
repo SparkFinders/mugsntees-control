@@ -55,6 +55,7 @@ function draw() {
     $("t1").textContent = open ? `Designs (${open})` : "Designs";
     $("designs").replaceChildren(...(list.length ? list.map(card) : [el("div.empty", ...(n.designs ? [el("b", "Nothing waiting for you"), el("p.soft", "New designs show up here with Approve, Fix this and Reject.")] : [el("b", "Couldn't read the designs"), el("p.soft", "Tap Refresh to try again.")]))]));
   }
+  else if (!n.designs && !$("designs").children.length) $("designs").replaceChildren(el("p.soft", "Getting your designs…"));   // never a blank page
   const out = [], count = (name, x) => { const i = el("i"); i.style.width = Math.min(100, 100 * x.today / x.goal) + "%"; return el("div.count", el("div", el("b", name), el("p", el("strong", num(x.today)), el("span.soft", " of " + num(x.goal)))), el("div.bar", i)); };
   if (n.lanes) {
     const o = x => `${x.orders} · ${money(x.sales)}`, used = x => `${num(x[0])} of ${num(x[1])} used`;
@@ -135,7 +136,7 @@ async function load(again) {
   const s = shop, next = {missing: []}; let gone = false;
   loading = (async () => {
     const part = async (name, fn) => { try { Object.assign(next, await fn()); } catch (e) { next.missing.push(name); if (e.status === 401) gone = true; else if (e instanceof Problem) say(e.message); } };   // one part that can't be read must not blank the app
-    await Promise.all([part("designs", async () => ({designs: await s.designs()})), part("numbers", () => s.numbers()), part("jobs", () => s.jobs()), part("what's next", async () => ({next: await s.next()}))]);
+    await Promise.all([part("designs", async () => { const designs = await s.designs(); if (s === shop) { now = {...now, designs, missing: now.missing.filter(m => m !== "designs")}; draw(); } return {designs}; }), part("numbers", () => s.numbers()), part("jobs", () => s.jobs()), part("what's next", async () => ({next: await s.next()}))]);
   })();
   fresh(); await loading; loading = null; if (s !== shop) return;
   if (gone) return signout("GitHub no longer accepts this key. Make a new one.");

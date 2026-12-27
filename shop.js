@@ -35,10 +35,10 @@ export class Shop {
   constructor(key, repo) { this.key = key; this.repo = repo; this.seen = new Map(); }
   async call(path, {method = "GET", body, raw, watch} = {}) {   // watch: asked often; GitHub answers "same as before" for free
     let r; const old = watch && this.seen.get(path);
-    try { r = await fetch(API + path, {method, cache: "no-store", headers: {Authorization: "Bearer " + this.key, Accept: raw ? "application/vnd.github.raw" : "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", ...(old && {"If-None-Match": old.tag})}, body: body && JSON.stringify(body)}); }
+    try { r = await fetch(API + path, {method, cache: "no-store", headers: {Authorization: "Bearer " + this.key, Accept: raw ? "application/vnd.github.raw" : "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", ...(old && {"If-None-Match": old.tag})}, body: body && JSON.stringify(body), signal: method === "GET" ? AbortSignal.timeout(45000) : undefined}); }
     catch { throw new Problem("No connection. Check your signal and try again."); }
     if (r.status === 304 && old) return old.data;
-    if (r.ok) { const data = await (raw ? r.blob() : r.json()), tag = r.headers.get("etag"); if (watch && tag) { this.seen.delete(path); this.seen.set(path, {tag, data}); if (this.seen.size > 40) this.seen.delete(this.seen.keys().next().value); } return data; }
+    if (r.ok) { const data = await (raw ? r.blob() : r.json()).catch(() => { throw new Problem("The connection dropped. Try again."); }), tag = r.headers.get("etag"); if (watch && tag) { this.seen.delete(path); this.seen.set(path, {tag, data}); if (this.seen.size > 40) this.seen.delete(this.seen.keys().next().value); } return data; }
     const e = new Problem(r.status === 401 ? "GitHub no longer accepts this key. Make a new one." : r.status === 429 || r.headers.get("x-ratelimit-remaining") === "0" ? "GitHub asked for a short break. Try again in a few minutes."
       : r.status === 403 || r.status === 404 ? "This key isn't allowed to do that." : `GitHub answered with an error (${r.status}).`);
     e.status = r.status; throw e;
