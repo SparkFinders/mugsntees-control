@@ -1,4 +1,4 @@
-import {Shop, Problem, LANES} from "./shop.js";
+import {Shop, Problem, LANES, KINDS} from "./shop.js";
 const $ = i => document.getElementById(i), say = t => { $("say").textContent = t; };
 // el("p.soft", "text", child…): text always goes in as text, never as markup
 const el = (tag, ...kids) => { const [t, ...c] = tag.split("."), e = document.createElement(t); if (c.length) e.className = c.join(" "); e.append(...kids.filter(k => k != null && k !== "")); return e; };
@@ -80,14 +80,51 @@ function drawLive() {
   if (!box) { box = {top: el("div"), news: el("div"), pics: el("div")}; $("live").replaceChildren(box.top, box.news, box.pics); }
   box.top.replaceChildren(top, ...jobs, ...(l.line.length ? [el("p.small.soft", "In line: " + [...new Set(l.line)].join(", "))] : []), ...(l.stale ? [el("p.note", l.stale)] : []));
   box.news.replaceChildren(el("h2", "Just happened"), ...news); known = new Set(l.feed.map(f => f.id));
-  const key = JSON.stringify(l.latest); if (l.latest && box.key !== key) {   // pictures only when there are new ones, so the strip keeps its place
-    box.key = key; const strip = el("div.strip", ...l.latest.pics.map(p => { const i = el("img"); i.alt = p.title; i.loading = "lazy"; i.referrerPolicy = "no-referrer"; const f = el("figure", i, el("figcaption", p.title)); i.onerror = () => f.remove(); i.src = p.pic; return f; }));
-    box.pics.replaceChildren(el("h2", "Newest mugs"), strip, el("h2", "Newest white mug sayings"), ...l.latest.said.map(t => el("p.saying", t)), el("h2", "Newest blankets"), ...l.latest.blankets.map(b => row(b.title, new Date(b.day + "T12:00").toLocaleDateString([], {month: "short", day: "numeric"}))));
-  }
+  drawNewest();
 }
+// ---- listings: newest first, search, and one listing up close
+let cat = null, kindOf = "", rows = [], upTo = 0, asked = 0;
+const dayOf = d => new Date(d + "T12:00").toLocaleDateString([], {month: "short", day: "numeric", year: "numeric"});
+function shot(l, n = 0) { const i = el("img"); i.alt = ""; i.loading = "lazy"; i.referrerPolicy = "no-referrer"; i.onerror = () => i.replaceWith(el("div.nopic", KINDS[l.kind])); if (!l.pics[n]) return el("div.nopic", KINDS[l.kind]); i.src = l.pics[n]; return i; }
+function tile(l) { const b = el("button.tile", shot(l), el("span", l.words)); b.onclick = () => open(l); return b; }
+function open(l) {
+  const d = $("one"), name = el("h2", l.words), shut = el("button", "Close"), link = (t, u, main) => { const a = el("a.btn" + (main ? ".go" : ""), t); a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; return a; }, q = encodeURIComponent;
+  name.id = "onename"; shut.onclick = () => history.back();
+  const pics = el("div.big", ...(l.pics.length ? l.pics.map((_, n) => shot(l, n)) : [el("div.nopic", "No picture yet")]));
+  const go = [l.asin ? link("See it on Amazon", "https://www.amazon.com/dp/" + l.asin, true) : "", l.product && cat?.store ? link("Open in Shopify", `https://admin.shopify.com/store/${new URL(cat.store).hostname.split(".")[0]}/products/${l.product}`) : "",
+    l.onShopify && cat?.store ? link("Find it in your store", `${cat.store}/search?type=product&q=${q(l.full.split(" ").slice(0, 12).join(" "))}`) : ""].filter(Boolean);
+  d.replaceChildren(el("div.top", el("p.soft.small", `${KINDS[l.kind]} · listed ${dayOf(l.day)}${l.made ? " at " + time(l.made) : ""}`), shut), pics, name,
+    row("Amazon", l.asin ? "Listed" : l.onAmazon ? "Sent, waiting for its page" : "Not listed"), row("Shopify", l.onShopify ? "Listed" : "Not listed"), el("div.links", ...go));
+  history.pushState({one: 1}, ""); d.showModal(); d.scrollTop = 0;
+}
+addEventListener("popstate", () => { if ($("one").open) $("one").close(); });   // the phone's back button closes it
+$("one").oncancel = e => { e.preventDefault(); history.back(); };
+async function drawNewest() {
+  if (!box || !shop) return; const s = shop; try { cat = await s.catalog(); if (box.key === cat.updated) return; const m = Object.keys(cat.months), list = [...await s.month(m[0]), ...(cat.months[m[0]] < 200 && m[1] ? await s.month(m[1]) : [])]; if (s !== shop) return;
+    box.key = cat.updated; const some = (k, n) => el("div.strip", ...list.filter(l => l.kind === k).slice(0, n).map(tile));
+    box.pics.replaceChildren(el("h2", "Newest white mugs"), some("w", 12), el("h2", "Newest black mugs"), some("b", 12), el("h2", "Newest blankets"), some("k", 6)); }
+  catch { if (!box.key) box.pics.replaceChildren(el("p.note", "Couldn't load the newest listings.")); }
+}
+async function search(more) {
+  if (!shop) return; const s = shop, turn = ++asked, words = $("find").value.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(" ").filter(Boolean); if (!more) { upTo = 0; } const want = upTo + 24;
+  $("found").textContent = "Looking…";
+  try {
+    cat = await s.catalog(); const hit = []; let left = false, n = 0;
+    for (const m of Object.keys(cat.months)) {   // older months load only when needed: to search them, or to scroll that far
+      if (!words.length && hit.length >= want) { left = true; break; }
+      const list = await s.month(m); if (turn !== asked || s !== shop) return;
+      for (const l of list) if ((!kindOf || l.kind === kindOf) && words.every(w => l.find.includes(w))) hit.push(l);
+    }
+    const next = hit.slice(upTo, want); if (!more) $("grid").replaceChildren(); $("grid").append(...next.map(tile)); upTo = want; $("more").hidden = !left && hit.length <= want;
+    $("found").textContent = words.length ? `${num(hit.length)} found` : kindOf ? `Newest ${KINDS[kindOf].toLowerCase()}s first` : `${num(cat.total)} listings, newest first`;
+    if (!hit.length) $("found").textContent = "Nothing found. Try fewer words.";
+  } catch (e) { if (turn === asked) $("found").textContent = e instanceof Problem ? e.message : "Couldn't load the listings."; }
+}
+{ let t = 0; $("find").oninput = () => { clearTimeout(t); t = setTimeout(() => search(), 350); }; $("find").onkeydown = e => { if (e.key === "Enter") e.target.blur(); }; $("more").onclick = () => search(true);
+  $("kinds").append(...[["", "All"], ...Object.entries(KINDS).filter(k => k[0] !== "d").map(([k, n]) => [k, n + "s"])].map(([k, n]) => { const b = el("button", n); b.setAttribute("aria-pressed", k === kindOf); b.onclick = () => { kindOf = k; for (const x of $("kinds").children) x.setAttribute("aria-pressed", x === b); search(); }; return b; })); }
 async function watch() {   // every 15 seconds, only while the Live tab is on screen
   if (!shop || tab !== "live" || document.visibilityState !== "visible" || watching) return; watching = true; tried = Date.now(); const s = shop;
-  try { const n = await s.live(); if (s !== shop) return; const more = !live?.latest || n.feed[0]?.id !== live.feed[0]?.id ? await s.latest().catch(() => live?.latest) : live.latest; if (s !== shop) return; live = {...n, latest: more}; liveAt = Date.now(); drawLive(); }
+  try { const n = await s.live(); if (s !== shop) return; live = n; liveAt = Date.now(); drawLive(); }
   catch (e) { if (s !== shop) return; if (e.status === 401) return signout("GitHub no longer accepts this key. Make a new one."); const why = e instanceof Problem ? e.message : "Couldn't read what's going on."; if (live) { live.stale = `${why} This is from ${time(liveAt)}.`; drawLive(); } else $("live").replaceChildren(el("p.note", why)); }
   finally { watching = false; }
 }
@@ -104,9 +141,9 @@ async function load(again) {
   if (gone) return signout("GitHub no longer accepts this key. Make a new one.");
   if (next.missing.length < 4) checked = Date.now(); now = {...now, ...next}; draw();
 }
-function show(t) { tab = t; document.querySelectorAll("nav button").forEach(b => { b.setAttribute("aria-selected", b.dataset.tab === t); $(b.dataset.tab).hidden = !shop || b.dataset.tab !== t; }); $("head").textContent = shop ? {designs: "Designs", live: "Live", today: "Today", controls: "Controls"}[t] : "MugsnTees"; scrollTo(0, 0); if (t === "live" && shop) { if (!live && !$("live").children.length) $("live").replaceChildren(el("p.soft", "Looking at what's running…")); watch(); } }
+function show(t) { tab = t; document.querySelectorAll("nav button").forEach(b => { b.setAttribute("aria-selected", b.dataset.tab === t); $(b.dataset.tab).hidden = !shop || b.dataset.tab !== t; }); $("head").textContent = shop ? {designs: "Designs", live: "Live", listings: "Listings", today: "Today", controls: "Controls"}[t] : "MugsnTees"; scrollTo(0, 0); if (t === "live" && shop) { if (!live && !$("live").children.length) $("live").replaceChildren(el("p.soft", "Looking at what's running…")); watch(); } if (t === "listings" && shop && !$("grid").children.length) search(); }
 function start(s) { shop = s; $("signin").hidden = true; document.querySelector("nav").hidden = $("refresh").hidden = false; say(""); show(tab); draw(); load(); }
-function signout(why) { keep.set("key", null); keep.set("repo", null); shop = null; now = {missing: []}; live = known = box = null; shown = ""; checked = 0; for (const p in pics) { URL.revokeObjectURL(pics[p]); delete pics[p]; } for (const i of ["designs", "live", "today", "lanes"]) $(i).replaceChildren(); document.querySelector("nav").hidden = $("refresh").hidden = true; $("signin").hidden = false; show("designs"); fresh(); say(why); tell(""); }
+function signout(why) { keep.set("key", null); keep.set("repo", null); shop = null; now = {missing: []}; live = known = box = cat = null; $("grid").replaceChildren(); $("find").value = ""; asked++; shown = ""; checked = 0; for (const p in pics) { URL.revokeObjectURL(pics[p]); delete pics[p]; } for (const i of ["designs", "live", "today", "lanes"]) $(i).replaceChildren(); document.querySelector("nav").hidden = $("refresh").hidden = true; $("signin").hidden = false; show("designs"); fresh(); say(why); tell(""); }
 
 $("make").href = "https://github.com/settings/personal-access-tokens/new?" + new URLSearchParams({name: "MugsnTees phone app", description: "Approve designs, pause and start listing from my phone.", expires_in: "366", contents: "write", issues: "write", actions: "read"});
 const tell = t => { $("keysay").textContent = t; $("keysay").hidden = !t; if (t) $("keysay").scrollIntoView({block: "center"}); };   // right under the button, never behind the keyboard
@@ -122,7 +159,7 @@ $("keyform").onsubmit = async e => {
 };
 $("key").oninput = () => { if (/github_pat_\w{60,}/.test($("key").value)) $("keyform").requestSubmit(); };   // a pasted key opens the app by itself
 document.querySelectorAll("nav button").forEach(b => { b.onclick = () => show(b.dataset.tab); });
-$("refresh").onclick = async () => { $("refresh").disabled = true; say(""); await Promise.all([load(), watch()]); $("refresh").disabled = false; };
+$("refresh").onclick = async () => { $("refresh").disabled = true; say(""); await Promise.all([load(), watch(), tab === "listings" ? search() : 0]); $("refresh").disabled = false; };
 { const b = $("out"); let t = 0; b.onclick = () => { if (!t) { b.textContent = "Tap again to remove it"; t = setTimeout(() => { t = 0; b.textContent = "Remove the key from this phone"; }, 5000); return; } clearTimeout(t); t = 0; b.textContent = "Remove the key from this phone"; signout("Removed. To stop the key for good, delete it on GitHub too."); }; }
 const due = () => { if (shop && document.visibilityState === "visible" && !loading && Date.now() - checked > 12e4) load(); fresh(); };
 setInterval(due, 30000); document.addEventListener("visibilitychange", due);

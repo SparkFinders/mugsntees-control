@@ -7,11 +7,11 @@ export const LANES = {   // name, and the one true/false it changes in the setti
   black: ["Black mugs", /^( "black_lane": \{\s*"running": )(true|false)/m, c => c.black_lane]};
 const JOBS = {"Amazon bulk lister": "Listing mugs", "Black mug lane": "Listing black mugs", "Shopify catalogue sync": "Copying listings to Shopify", "Shopify lifestyle photos": "Shopify photos",
   "Publish approved blanket": "Publishing a blanket", "Approve daily blankets": "Saving your blanket decisions", "Amazon learning runner": "Checking what sells", "Amazon dashboard data": "Updating the numbers",
-  "Free illustrations (FLUX on the owner's PC)": "Drawing on your PC", "Amazon daily health check": "Amazon health check", "Amazon trademark screen": "Trademark check", "Amazon handling time": "Checking 5-day handling", "Shopify storefront": "Shopify store upkeep", "Approve picture mugs": "Listing your approved mugs", "Amazon remove designs": "Removing listings from Amazon"};
+  "Free illustrations (FLUX on the owner's PC)": "Drawing on your PC", "Amazon daily health check": "Amazon health check", "Amazon trademark screen": "Trademark check", "Amazon handling time": "Checking 5-day handling", "Shopify storefront": "Shopify store upkeep", "Approve picture mugs": "Listing your approved mugs", "Phone app listings": "Updating the Listings tab", "Amazon remove designs": "Removing listings from Amazon"};
 // The live view: job steps and saves in plain words. Housekeeping steps are left out of what it says, not out of the bar.
 const STEPS = [[/^List a batch on Amazon/, "Listing mugs on Amazon"], [/^Finish listings on Amazon/, "Adding details and search words on Amazon"], [/^List the next black mugs/, "Listing black mugs and setting photos"], [/^List the approved mugs/, "Listing your approved mugs"],
   [/^Publish next products to Shopify/, "Copying mugs to Shopify"], [/^New designs straight to Shopify/, "Adding new designs to Shopify"], [/^New product types/, "Checking other products"], [/lifestyle photos/i, "Adding lifestyle photos"], [/^Today's listing plan/, "Planning today's mugs"], [/^Run review-lane/, "Reading new sayings before they're listed"],
-  [/^(Save|Saving)\b/, "Saving the work"], [/^Redraw waiting/, "Redrawing older mugs"], [/^Refresh dashboard/, "Updating the numbers"], [/^Refresh collection covers/, "Updating shop covers"], [/^(Set up job|Run (actions|pip|echo|claude|git|python3 (-m unittest|amazon\/mug_workflow))|Verify|Install|Set who)/, "Getting ready"], [/^(Clean|Post |Complete|Start the|Keep going)/, "Finishing up"]];
+  [/^Update the app/, "Updating the Listings tab"], [/^(Save|Saving)\b/, "Saving the work"], [/^Redraw waiting/, "Redrawing older mugs"], [/^Refresh dashboard/, "Updating the numbers"], [/^Refresh collection covers/, "Updating shop covers"], [/^(Set up job|Run (actions|pip|echo|claude|git|python3 (-m unittest|amazon\/mug_workflow))|Verify|Install|Set who)/, "Getting ready"], [/^(Clean|Post |Complete|Start the|Keep going)/, "Finishing up"]];
 const SAVES = [[/^shopify photos/, "New photos on Shopify"], [/^shopify sync/, "More mugs copied to Shopify"], [/^amazon: validated batch state/, "A batch of mugs listed on Amazon"], [/^amazon: black mug lane/, "Black mugs listed"], [/^learning runner/, "Checked what sells"], [/^blankets: owner decisions/, "Your blanket decisions saved"], [/^amazon: publish blankets/, "Blankets listed"],
   [/^blankets: daily drafts/, "New blankets ready to review"], [/^mugs: new designs/, "New mugs ready to review"], [/^mugs: owner decisions/, "Your mug decisions saved"], [/^(mugs: (publish|photos)|amazon: publish picture mugs)/, "Picture mugs listed"], [/^amazon: general funny sayings/, "New funny sayings written"], [/^review lane .*?: (\d+) approved/, "$1 sayings passed review"], [/^amazon: dashboard data/, "Numbers updated"], [/^amazon: owner (started|paused) (.*) from/, "You $1 $2"]];
 const words = (list, t) => { const f = list.find(([r]) => r.test(t)); return f && f[1].replace(/\$(\d)/g, (_, n) => t.match(f[0])[n]); };
@@ -24,6 +24,13 @@ const b64 = t => { let s = ""; for (const b of new TextEncoder().encode(t)) s +=
 const unb64 = t => new TextDecoder("utf-8", {ignoreBOM: true}).decode(Uint8Array.from(atob(t.replace(/\s/g, "")), c => c.charCodeAt(0)));
 const pacific = d => new Intl.DateTimeFormat("en-CA", {timeZone: "America/Los_Angeles"}).format(d);
 
+export const KINDS = {w: "White mug", b: "Black mug", t: "Shirt", k: "Blanket", d: "Desk mat"};
+const CAMERAS = {w: ["65216", [["6312", "left"], ["6311", "right"], ["10411", "context-2"], ["71738", "context-5"]]], b: ["65217", [["6406", "left"], ["6407", "right"], ["10407", "context-2"], ["6564", "context-3"]]]};
+const plain = t => t.replace(/^(Funny )?(Black )?Coffee Mug (?=\S)/, "").replace(/,? (\d\dx\d\d|11oz)\b.*$/, "");
+function listing([words, kind, day, amazon, asin, shopify, product, pic]) {
+  const c = CAMERAS[kind], id = shopify || amazon;
+  return {words: plain(words), full: words, kind, day, made: parseInt([amazon, shopify].filter(Boolean).sort()[0].slice(0, 8), 16) * 1000, asin, product, onAmazon: !!amazon, onShopify: !!shopify, find: words.toLowerCase().replace(/[^a-z0-9 ]/g, ""), pics: c ? c[1].map(([n, v]) => `https://images.printify.com/mockup/${id}/${c[0]}/${n}/m.jpg?camera_label=${v}`) : pic.startsWith("https://images.printify.com/") ? [pic] : []};
+}
 export class Shop {
   constructor(key, repo) { this.key = key; this.repo = repo; this.seen = new Map(); }
   async call(path, {method = "GET", body, raw, watch} = {}) {   // watch: asked often; GitHub answers "same as before" for free
@@ -123,11 +130,15 @@ export class Shop {
     for (const c of commits) { const t = words(SAVES, c.commit.message.split("\n")[0]), at = c.commit.committer.date; if (t && t !== last) { feed.push({id: c.sha, text: t, at}); last = t; } }   // the same news twice in a row shows once
     return {work: work.sort((x, y) => x.name.localeCompare(y.name)), line: [...b.workflow_runs, ...c2.workflow_runs].filter(r => shown(r) && Date.now() - Date.parse(r.created_at) < 864e5).map(name), feed: feed.slice(0, 15)};
   }
-  async latest() {
-    const a = "amazon/", [st, black, mugs, blankets] = await Promise.all([this.json(a + "status.json"), this.json(a + "black_lane_open.json"), this.json(a + "picture_mug_listed.json"), this.json(a + "blanket_listed.json")]);
-    const pic = v => { const u = v && (v["context-2"] || v.front || v.left); return u?.startsWith("https://images.printify.com/") ? u : ""; }, rows = (o, n) => Object.values(o).slice(-n).reverse().map(r => r.shopify || r.amazon).filter(r => r?.published !== false);
-    const short = t => (t || "").replace(/^(Funny )?Black Coffee Mug /, "").replace(/ Throw Blanket.*$/, "").replace(/ Coffee Mug.*$/, "").replace(/( Funny.*)? Black$/, "");
-    return {pics: [...rows(black, 8), ...rows(mugs, 4)].map(r => ({title: short(r.title), pic: pic(r.views), day: r.date})).filter(r => r.pic), said: (st.recent || []).slice(-8).reverse().map(r => r.text.replaceAll(" / ", " ")), blankets: rows(blankets, 4).map(r => ({title: short(r.title), day: r.date}))};
+  // ---- every listing: a slim list the shop rewrites after each listing job, one file a month
+  async catalog() {
+    const i = JSON.parse(await (await this.blob("index.json", "app-index")).text());
+    if (this.cat?.updated !== i.updated) { const old = this.cat; this.cat = {...i, rows: {}}; for (const m in old?.rows || {}) if (old.months[m] === i.months[m] && m !== Object.keys(i.months)[0]) this.cat.rows[m] = old.rows[m]; }
+    return this.cat;
+  }
+  async month(m) {
+    const c = this.cat; c.rows[m] ||= this.blob(m + ".json", "app-index").then(async b => JSON.parse(await b.text()).reverse().map(listing));
+    try { return await c.rows[m]; } catch (e) { delete c.rows[m]; throw e; }
   }
   async next(now = new Date()) {
     const [on, src] = await Promise.all([this.json("automation/claude_jobs/clock.json"), this.file("automation/claude_jobs/clock.py")]);
