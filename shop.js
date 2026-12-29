@@ -78,8 +78,10 @@ export class Shop {
   async fix(d, words) {
     const note = clean(words.replace(/\s+/g, " ")).slice(0, 1000); if (!note) throw new Problem("Write what to fix first.");
     const i = await this.review(d); await this.on(`issues/${i.number}/comments`, {method: "POST", body: {body: `${FIX} \`${d.slug}\`: ${note}`}});
-    return "Saved your note. It stays unlisted until you approve the fixed version.";
+    return "Taken off your list to be fixed. The new version comes back here for you to approve.";
   }
+  // the owner changed their mind: their own note goes away, and the design is back as it was
+  async unfix(d) { for (const id of d.fixing) try { await this.on(`issues/comments/${Number(id)}`, {method: "DELETE"}); } catch (e) { if (e.status !== 404) throw e; } return "It's back on your list."; }
   async turn(lane, on) {
     const [name, find, part] = LANES[lane];
     for (let n = 0; ; n++) {   // the lister saves all day; try again if it saved in between
@@ -98,7 +100,7 @@ export class Shop {
     const o = {watch: true}, saved = async p => { try { return JSON.parse(await (await this.blob("amazon/" + p + ".json", "main", o)).text()); } catch (e) { if (e.status === 401) throw e; return {}; } };   // without the records the designs still show
     const since = new Date(now - 4 * 864e5).toISOString().slice(0, 10) + "T00:00:00Z", asks = Object.entries(LABELS).flatMap(([label, kind]) => ["state=open&per_page=30", `state=closed&since=${since}&per_page=15`].map(async q => (await this.on(`issues?labels=${label}&${q}`, o)).map(i => ({...i, kind}))));
     const [mugs, blankets, mugLog, blanketLog, ...found] = await Promise.all([...["mug_reviews", "blanket_copy", "picture_mug_listed", "blanket_listed"].map(saved), ...asks]);
-    const issues = found.flat().sort((a, b) => b.number - a.number), talk = await Promise.all(issues.map(async i => i.comments && i.state === "open" ? (await this.on(`issues/${i.number}/comments?per_page=100`, o)).map(c => c.body) : []));
+    const issues = found.flat().sort((a, b) => b.number - a.number), talk = await Promise.all(issues.map(async i => i.comments && i.state === "open" ? (await this.on(`issues/${i.number}/comments?per_page=100`, o)) : []));
     const out = [], had = new Set();   // newest review first: a design shown again replaces its older card
     for (const [n, i] of issues.entries()) {
       const notes = talk[n], kind = i.kind;
@@ -107,11 +109,12 @@ export class Shop {
         const slug = boxes[0][3], rec = (kind === "Mug" ? mugs : blankets)[slug] || {}, log = (kind === "Mug" ? mugLog : blanketLog)[slug] || {}, choice = boxes.find(b => b[1] !== " ")?.[2] || "";
         if (had.has(slug)) continue; had.add(slug);
         const undecided = !choice || choice === "Hold"; if (undecided && (i.state !== "open" || rec.replaced || rec.approved || rec.rejected)) continue;
-        const lines = part.split("\n").map(l => l.trim()).filter(Boolean), asked = notes.filter(n => n.startsWith(`${FIX} \`${slug}\`: `)).pop(), said = notes.slice(asked ? notes.lastIndexOf(asked) : 0).filter(n => n.startsWith(CLAUDE) && n.split("\n")[0].includes(`\`${slug}\``)).pop();
+        const lines = part.split("\n").map(l => l.trim()).filter(Boolean), isNote = n => n.body.startsWith(`${FIX} \`${slug}\`: `), last = notes.findLastIndex(n => n.body.startsWith(CLAUDE) && n.body.split("\n")[0].includes(`\`${slug}\``)),
+          asked = notes.filter(isNote).at(-1), said = last > notes.indexOf(asked) ? notes[last].body : "", unanswered = notes.slice(last + 1).filter(isNote).map(n => n.id);
         const up = r => !!r && (kind === "Mug" ? !!r.published : r.published !== false), day = [log.shopify?.date, log.amazon?.date, rec.approved?.match(/\d{4}-\d\d-\d\d/)?.[0]].filter(Boolean).sort().pop() || pacific(new Date(now));
         if (choice === "Reject" || choice === "Approve" && Date.parse(day + "T12:00Z") < now - 3.5 * 864e5 && up(log.shopify) && up(log.amazon)) continue;
         out.push({slug, kind, issue: i.number, price: (part.match(/\$\d+(?:\.\d\d)?/) || i.body.match(/\$\d+(?:\.\d\d)?/))?.[0] || "", words: lines[0].replace(/^#+\s*/, ""), title: lines[1] || "", quality: (lines.find(l => l.startsWith("Print quality:")) || "").replace("Print quality: ", ""),
-          choice, answer: said ? spoken(said).split("\n").slice(1).join("\n") || spoken(said) : "", state: choice === "Approve" ? {shopify: up(log.shopify), amazon: up(log.amazon), stopped: rec.stopped || "", day, slow: !rec.stopped && !(up(log.shopify) && up(log.amazon)) && Date.parse(day + "T12:00Z") < now - 1.5 * 864e5, ids: [log.amazon?.printify, log.shopify?.printify].filter(Boolean)} : null, fix: asked ? asked.slice(asked.indexOf(": ") + 2) : "",
+          choice, answer: said ? spoken(said).split("\n").slice(1).join("\n") || spoken(said) : "", state: choice === "Approve" ? {shopify: up(log.shopify), amazon: up(log.amazon), stopped: rec.stopped || "", day, slow: !rec.stopped && !(up(log.shopify) && up(log.amazon)) && Date.parse(day + "T12:00Z") < now - 1.5 * 864e5, ids: [log.amazon?.printify, log.shopify?.printify].filter(Boolean)} : null, fix: asked ? asked.body.slice(asked.body.indexOf(": ") + 2) : "", fixing: undecided && unanswered.length ? unanswered : null,
           pics: [...part.matchAll(/!\[([a-z-]+)\]\(https:\/\/github\.com\/[^)]*?\/blob\/art-generated\/([^)?]+)/g)].map(m => [m[1], m[2]])});
       }
     }

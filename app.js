@@ -58,14 +58,21 @@ function sold(d) {
   if (s.shopify || s.amazon) shop.found(d).then(l => { cat ||= shop.cat; if (!l) return links.append(el("p.small.soft", "Store links show up here soon.")); const am = onAmazon(l, "Amazon", false); links.append(...[am, onStore(l, "Shopify")].filter(Boolean)); if (s.amazon && !am) links.append(el("p.small.soft", "Amazon is still making its page. The link shows up here.")); }).catch(() => links.append(el("p.small.soft", "Couldn't load the store links.")));
   return el("div.sold", pic, el("div", el("b", name), el("p." + say[2], say[0]), el("p.small.soft", say[1]), links));
 }
+// sent back with a note: off the list until the new version is drawn
+function mending(d) {
+  const pic = el("div.thumb" + (d.kind === "Mug" ? ".left" : "")), main = d.pics.find(p => p[0] === "mockup") || d.pics[0], name = d.words === "(no words)" ? d.title : d.words, back = el("button", "Put it back");
+  if (main) picture(main[1], pic.appendChild(el("div.wait", "")), "");
+  sure(back, "Tap again to put it back", () => act("Put back " + name, () => shop.unfix(d)));
+  return el("div.sold", pic, el("div", el("b", name), el("p.busy", "Being fixed"), el("p.small.soft", "You asked: " + d.fix), el("div.links", back)));
+}
 function older(list) { const b = el("button", `Show ${list.length} more`); b.style.cssText = "width:100%;margin-top:14px"; b.onclick = () => b.replaceWith(...list.map(sold)); return b; }
 const row = (a, b, cls = "") => el("div.row" + cls, el("b", a), el("span", b));
 function draw() {
   const n = now, key = JSON.stringify([n.designs, n.missing.includes("designs")]);
   if ((n.designs || n.missing.includes("designs")) && key !== shown && !$("designs").querySelector("textarea")) {   // never redraw under a note being typed
-    shown = key; const all = n.designs || [], list = all.filter(d => !d.state), done = all.filter(d => d.state).sort((a, b) => (a.state.shopify && a.state.amazon) - (b.state.shopify && b.state.amazon) || b.state.day.localeCompare(a.state.day)), open = list.length;
+    shown = key; const all = n.designs || [], list = all.filter(d => !d.state && !d.fixing), mend = all.filter(d => d.fixing), done = all.filter(d => d.state).sort((a, b) => (a.state.shopify && a.state.amazon) - (b.state.shopify && b.state.amazon) || b.state.day.localeCompare(a.state.day)), open = list.length;
     $("t1").textContent = open > 99 ? "99+" : open; $("t1").hidden = !open; $("t1").parentElement.setAttribute("aria-label", open ? `Designs, ${open} waiting` : "Designs");
-    $("designs").replaceChildren(...(list.length ? list.map(card) : [el("div.empty", ...(n.designs ? [el("b", "Nothing waiting for you"), el("p.soft", "New designs show up here with Approve, Fix this and Reject.")] : [el("b", "Couldn't read the designs"), el("p.soft", "Tap Refresh to try again.")]))]), ...(done.length ? [el("h2", "Approved"), ...done.slice(0, 8).map(sold), ...(done.length > 8 ? [older(done.slice(8))] : [])] : []));
+    $("designs").replaceChildren(...(list.length ? list.map(card) : [el("div.empty", ...(n.designs ? [el("b", "Nothing waiting for you"), el("p.soft", "New designs show up here with Approve, Fix this and Reject.")] : [el("b", "Couldn't read the designs"), el("p.soft", "Tap Refresh to try again.")]))]), ...(mend.length ? [el("h2", "Being fixed"), el("p.small.soft", "Claude redraws these while your PC is on. The new version shows up above."), ...mend.map(mending)] : []), ...(done.length ? [el("h2", "Approved"), ...done.slice(0, 8).map(sold), ...(done.length > 8 ? [older(done.slice(8))] : [])] : []));
   }
   else if (!n.designs && !$("designs").children.length) $("designs").replaceChildren(el("p.soft", "Getting your designs…"));   // never a blank page
   const out = [], count = (name, x) => { const i = el("i"); i.style.width = Math.min(100, 100 * x.today / x.goal) + "%"; return el("div.count", el("div", el("b", name), el("p", el("strong", num(x.today)), el("span.soft", " of " + num(x.goal)))), el("div.bar", i)); };
