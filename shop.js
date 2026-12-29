@@ -1,13 +1,14 @@
 // Reads the shop's private GitHub project and carries out the owner's decisions there. No shop data lives in this file.
 const API = "https://api.github.com";
-const LABELS = {"blanket-review": "Blanket", "mug-review": "Mug"}, FIX = "Fix asked by the owner for";
+const LABELS = {"blanket-review": "Blanket", "mug-review": "Mug"}, FIX = "Fix asked by the owner for", CLAUDE = "<!-- claude", WORKING = "<!-- claude working -->";
+const spoken = t => t.replace(/^<!--[\s\S]*?-->\s*/, ""), clean = t => t.trim().replaceAll("@", "@\u200b").replaceAll("<!--", "<!\u200b--");
 const box = () => /^- \[([ xX])\] (Approve|Reject|Hold) `([a-z0-9-]+)`[ \t]*(?=\r?$)/gm;
 export const LANES = {   // name, and the one true/false it changes in the settings file
   white: ["White mugs", /^( "running": )(true|false)/m, c => c],
   black: ["Black mugs", /^( "black_lane": \{\s*"running": )(true|false)/m, c => c.black_lane]};
 const JOBS = {"Amazon bulk lister": "Listing mugs", "Black mug lane": "Listing black mugs", "Shopify catalogue sync": "Copying listings to Shopify", "Shopify lifestyle photos": "Shopify photos",
   "Publish approved blanket": "Publishing a blanket", "Approve daily blankets": "Saving your blanket decisions", "Amazon learning runner": "Checking what sells", "Amazon dashboard data": "Updating the numbers",
-  "Free illustrations (FLUX on the owner's PC)": "Drawing on your PC", "Amazon daily health check": "Amazon health check", "Amazon trademark screen": "Trademark check", "Amazon handling time": "Checking 5-day handling", "Shopify storefront": "Shopify store upkeep", "Approve picture mugs": "Listing your approved mugs", "Phone app listings": "Updating the Listings tab", "Amazon remove designs": "Removing listings from Amazon"};
+  "Free illustrations (FLUX on the owner's PC)": "Drawing on your PC", "Amazon daily health check": "Amazon health check", "Amazon trademark screen": "Trademark check", "Amazon handling time": "Checking 5-day handling", "Shopify storefront": "Shopify store upkeep", "Approve picture mugs": "Listing your approved mugs", "Phone app listings": "Updating the Listings tab", "Phone alerts": "Phone alerts", "Amazon remove designs": "Removing listings from Amazon"};
 // The live view: job steps and saves in plain words. Housekeeping steps are left out of what it says, not out of the bar.
 const STEPS = [[/^List a batch on Amazon/, "Listing mugs on Amazon"], [/^Finish listings on Amazon/, "Adding details and search words on Amazon"], [/^List the next black mugs/, "Listing black mugs and setting photos"], [/^List the approved mugs/, "Listing your approved mugs"],
   [/^Publish next products to Shopify/, "Copying mugs to Shopify"], [/^New designs straight to Shopify/, "Adding new designs to Shopify"], [/^New product types/, "Checking other products"], [/lifestyle photos/i, "Adding lifestyle photos"], [/^Today's listing plan/, "Planning today's mugs"], [/^Run review-lane/, "Reading new sayings before they're listed"],
@@ -15,7 +16,7 @@ const STEPS = [[/^List a batch on Amazon/, "Listing mugs on Amazon"], [/^Finish 
 const SAVES = [[/^shopify photos/, "New photos on Shopify"], [/^shopify sync/, "More mugs copied to Shopify"], [/^amazon: validated batch state/, "A batch of mugs listed on Amazon"], [/^amazon: black mug lane/, "Black mugs listed"], [/^learning runner/, "Checked what sells"], [/^blankets: owner decisions/, "Your blanket decisions saved"], [/^amazon: publish blankets/, "Blankets listed"],
   [/^blankets: daily drafts/, "New blankets ready to review"], [/^mugs: new designs/, "New mugs ready to review"], [/^mugs: owner decisions/, "Your mug decisions saved"], [/^(mugs: (publish|photos)|amazon: publish picture mugs)/, "Picture mugs listed"], [/^amazon: general funny sayings/, "New funny sayings written"], [/^review lane .*?: (\d+) approved/, "$1 sayings passed review"], [/^amazon: dashboard data/, "Numbers updated"], [/^amazon: owner (started|paused) (.*) from/, "You $1 $2"]];
 const words = (list, t) => { const f = list.find(([r]) => r.test(t)); return f && f[1].replace(/\$(\d)/g, (_, n) => t.match(f[0])[n]); };
-const QUIET = ["GEEKOM clock", "GEEKOM disk space", "POD automation"];
+const QUIET = ["GEEKOM clock", "GEEKOM disk space", "POD automation", "Phone alerts"];
 const SOON = {"lister-kickoff": "First mugs of the day", "review-lane": "Mug review", "funny-writer": "Writing new sayings", "daily-review": "Daily quality review", "shirt-writer": "Writing shirts",
   "market-scan": "Market scan", "weekly-review": "Weekly sales review", "handling-time": "Checking 5-day handling", "blanket-director": "Picking blanket art", "black-lane": "Next black mugs"};
 export class Problem extends Error {}
@@ -29,7 +30,7 @@ const CAMERAS = {w: ["65216", [["6312", "left"], ["6311", "right"], ["10411", "c
 const plain = t => t.replace(/^(Funny )?(Black )?Coffee Mug (?=\S)/, "").replace(/,? (\d\dx\d\d|11oz)\b.*$/, "");
 function listing([words, kind, day, amazon, asin, shopify, product, pic]) {
   const c = CAMERAS[kind], id = shopify || amazon;
-  return {words: plain(words), full: words, kind, day, made: parseInt([amazon, shopify].filter(Boolean).sort()[0].slice(0, 8), 16) * 1000, asin, product, onAmazon: !!amazon, onShopify: !!shopify, find: words.toLowerCase().replace(/[^a-z0-9 ]/g, ""), pics: c ? c[1].map(([n, v]) => `https://images.printify.com/mockup/${id}/${c[0]}/${n}/m.jpg?camera_label=${v}`) : pic.startsWith("https://images.printify.com/") ? [pic] : []};
+  return {ids: [amazon, shopify], words: plain(words), full: words, kind, day, made: parseInt([amazon, shopify].filter(Boolean).sort()[0].slice(0, 8), 16) * 1000, asin, product, onAmazon: !!amazon, onShopify: !!shopify, find: words.toLowerCase().replace(/[^a-z0-9 ]/g, ""), pics: c ? c[1].map(([n, v]) => `https://images.printify.com/mockup/${id}/${c[0]}/${n}/m.jpg?camera_label=${v}`) : pic.startsWith("https://images.printify.com/") ? [pic] : []};
 }
 export class Shop {
   constructor(key, repo) { this.key = key; this.repo = repo; this.seen = new Map(); }
@@ -38,13 +39,13 @@ export class Shop {
     try { r = await fetch(API + path, {method, cache: "no-store", headers: {Authorization: "Bearer " + this.key, Accept: raw ? "application/vnd.github.raw" : "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", ...(old && {"If-None-Match": old.tag})}, body: body && JSON.stringify(body), signal: method === "GET" ? AbortSignal.timeout(45000) : undefined}); }
     catch { throw new Problem("No connection. Check your signal and try again."); }
     if (r.status === 304 && old) return old.data;
-    if (r.ok) { const data = await (raw ? r.blob() : r.json()).catch(() => { throw new Problem("The connection dropped. Try again."); }), tag = r.headers.get("etag"); if (watch && tag) { this.seen.delete(path); this.seen.set(path, {tag, data}); if (this.seen.size > 40) this.seen.delete(this.seen.keys().next().value); } return data; }
+    if (r.ok) { const data = await (raw ? r.blob() : r.json()).catch(() => { throw new Problem("The connection dropped. Try again."); }), tag = r.headers.get("etag"); if (watch && tag) { this.seen.delete(path); this.seen.set(path, {tag, data}); if (this.seen.size > 80) this.seen.delete(this.seen.keys().next().value); } return data; }
     const e = new Problem(r.status === 401 ? "GitHub no longer accepts this key. Make a new one." : r.status === 429 || r.headers.get("x-ratelimit-remaining") === "0" ? "GitHub asked for a short break. Try again in a few minutes."
       : r.status === 403 || r.status === 404 ? "This key isn't allowed to do that." : `GitHub answered with an error (${r.status}).`);
     e.status = r.status; throw e;
   }
   on(path, o) { return this.call(`/repos/${this.repo}/${path}`, o); }
-  blob(path, ref = "main") { return this.on(`contents/${path}?ref=${ref}`, {raw: true}); }
+  blob(path, ref = "main", o) { return this.on(`contents/${path}?ref=${ref}`, {raw: true, ...o}); }
   async file(path) { return (await this.blob(path)).text(); }
   async json(path) { return JSON.parse(await this.file(path)); }
 
@@ -75,7 +76,7 @@ export class Shop {
     throw new Problem("Couldn't save the choice. Please tap again.");
   }
   async fix(d, words) {
-    const note = words.trim().replace(/\s+/g, " ").slice(0, 1000).replaceAll("@", "@\u200b"); if (!note) throw new Problem("Write what to fix first.");
+    const note = clean(words.replace(/\s+/g, " ")).slice(0, 1000); if (!note) throw new Problem("Write what to fix first.");
     const i = await this.review(d); await this.on(`issues/${i.number}/comments`, {method: "POST", body: {body: `${FIX} \`${d.slug}\`: ${note}`}});
     return "Saved your note. It stays unlisted until you approve the fixed version.";
   }
@@ -93,19 +94,65 @@ export class Shop {
   }
 
   // ---- what the screens show
-  async designs() {
-    const out = [];
-    for (const [label, kind] of Object.entries(LABELS)) for (const i of await this.on(`issues?labels=${label}&state=open&per_page=10`)) {
-      const notes = i.comments ? (await this.on(`issues/${i.number}/comments?per_page=100`)).map(c => c.body) : [];
+  async designs(now = Date.now()) {
+    const o = {watch: true}, saved = async p => { try { return JSON.parse(await (await this.blob("amazon/" + p + ".json", "main", o)).text()); } catch (e) { if (e.status === 401) throw e; return {}; } };   // without the records the designs still show
+    const since = new Date(now - 4 * 864e5).toISOString().slice(0, 10) + "T00:00:00Z", asks = Object.entries(LABELS).flatMap(([label, kind]) => ["state=open&per_page=30", `state=closed&since=${since}&per_page=15`].map(async q => (await this.on(`issues?labels=${label}&${q}`, o)).map(i => ({...i, kind}))));
+    const [mugs, blankets, mugLog, blanketLog, ...found] = await Promise.all([...["mug_reviews", "blanket_copy", "picture_mug_listed", "blanket_listed"].map(saved), ...asks]);
+    const issues = found.flat().sort((a, b) => b.number - a.number), talk = await Promise.all(issues.map(async i => i.comments && i.state === "open" ? (await this.on(`issues/${i.number}/comments?per_page=100`, o)).map(c => c.body) : []));
+    const out = [], had = new Set();   // newest review first: a design shown again replaces its older card
+    for (const [n, i] of issues.entries()) {
+      const notes = talk[n], kind = i.kind;
       for (const part of (i.body || "").split(/^---\s*$/m).slice(1)) {
         const boxes = [...part.matchAll(box())]; if (!boxes.length) continue;
-        const slug = boxes[0][3], lines = part.split("\n").map(l => l.trim()).filter(Boolean), asked = notes.filter(n => n.startsWith(`${FIX} \`${slug}\`: `)).pop();
+        const slug = boxes[0][3], rec = (kind === "Mug" ? mugs : blankets)[slug] || {}, log = (kind === "Mug" ? mugLog : blanketLog)[slug] || {}, choice = boxes.find(b => b[1] !== " ")?.[2] || "";
+        if (had.has(slug)) continue; had.add(slug);
+        const undecided = !choice || choice === "Hold"; if (undecided && (i.state !== "open" || rec.replaced || rec.approved || rec.rejected)) continue;
+        const lines = part.split("\n").map(l => l.trim()).filter(Boolean), asked = notes.filter(n => n.startsWith(`${FIX} \`${slug}\`: `)).pop(), said = notes.slice(asked ? notes.lastIndexOf(asked) : 0).filter(n => n.startsWith(CLAUDE) && n.split("\n")[0].includes(`\`${slug}\``)).pop();
+        const up = r => !!r && (kind === "Mug" ? !!r.published : r.published !== false), day = [log.shopify?.date, log.amazon?.date, rec.approved?.match(/\d{4}-\d\d-\d\d/)?.[0]].filter(Boolean).sort().pop() || pacific(new Date(now));
+        if (choice === "Reject" || choice === "Approve" && Date.parse(day + "T12:00Z") < now - 3.5 * 864e5 && up(log.shopify) && up(log.amazon)) continue;
         out.push({slug, kind, issue: i.number, price: (part.match(/\$\d+(?:\.\d\d)?/) || i.body.match(/\$\d+(?:\.\d\d)?/))?.[0] || "", words: lines[0].replace(/^#+\s*/, ""), title: lines[1] || "", quality: (lines.find(l => l.startsWith("Print quality:")) || "").replace("Print quality: ", ""),
-          choice: boxes.find(b => b[1] !== " ")?.[2] || "", fix: asked ? asked.slice(asked.indexOf(": ") + 2) : "",
+          choice, answer: said ? spoken(said).split("\n").slice(1).join("\n") || spoken(said) : "", state: choice === "Approve" ? {shopify: up(log.shopify), amazon: up(log.amazon), stopped: rec.stopped || "", day, slow: !rec.stopped && !(up(log.shopify) && up(log.amazon)) && Date.parse(day + "T12:00Z") < now - 1.5 * 864e5, ids: [log.amazon?.printify, log.shopify?.printify].filter(Boolean)} : null, fix: asked ? asked.slice(asked.indexOf(": ") + 2) : "",
           pics: [...part.matchAll(/!\[([a-z-]+)\]\(https:\/\/github\.com\/[^)]*?\/blob\/art-generated\/([^)?]+)/g)].map(m => [m[1], m[2]])});
       }
     }
     return out;
+  }
+  // the listing record of an approved design, once the shop's list has it: that is where the store links come from
+  async found(d) {
+    const c = await this.catalog(), months = Object.keys(c.months), at = months.indexOf(d.state.day.slice(0, 7));
+    for (const m of new Set([months[Math.max(at, 0)], months[0]])) { const l = m && (await this.month(m)).find(l => l.ids.some(i => i && d.state.ids.includes(i))); if (l) return l; }
+    return null;
+  }
+  // ---- requests to Claude: one conversation each, picked up on the owner's PC
+  async threads() {
+    const o = {watch: true}, list = (await this.on("issues?labels=app-request&state=all&per_page=15", o)).filter(i => i.user.login === this.repo.split("/")[0]);
+    return Promise.all(list.map(async i => {
+      const said = i.comments ? await this.on(`issues/${i.number}/comments?per_page=100`, o) : [], talk = [{claude: false, text: i.body || i.title, at: i.created_at}]; let working = false;
+      for (const c of said) { working = c.body.startsWith(WORKING); if (!working) talk.push({claude: c.body.startsWith(CLAUDE), text: spoken(c.body), at: c.created_at}); }
+      return {number: i.number, open: i.state === "open", talk, state: i.state !== "open" ? "done" : working ? "working" : talk.at(-1).claude ? "answered" : "waiting"};
+    }));
+  }
+  async ask(words) {
+    const t = clean(words).slice(0, 4000); if (!t) throw new Problem("Write what you need first.");
+    await this.on("issues", {method: "POST", body: {title: "App: " + t.replace(/\s+/g, " ").slice(0, 70), body: t, labels: ["app-request"]}});
+    return "Sent. It waits in line until your PC is on.";
+  }
+  async more(number, words) {
+    const t = clean(words).slice(0, 4000); if (!t) throw new Problem("Write your reply first.");
+    await this.on(`issues/${Number(number)}/comments`, {method: "POST", body: {body: t}}); await this.on(`issues/${Number(number)}`, {method: "PATCH", body: {state: "open"}});
+    return "Sent. It waits in line until your PC is on.";
+  }
+  async drop(number) { await this.on(`issues/${Number(number)}`, {method: "PATCH", body: {state: "closed", state_reason: "not_planned"}}); return "Taken out of the line."; }
+  // ---- phone alerts: the shop sends them, this only gives it the phone's address
+  async alertKey() { try { return (await this.json("automation/phone/key.json")).public; } catch (e) { if (e.status === 404 || e.message.includes("isn't allowed")) throw new Problem("The shop isn't ready to send alerts yet. Try again in a few minutes."); throw e; } }
+  async addPhone(id, phone) {
+    const path = `contents/automation/phone/phones/${id}.json`;
+    try { await this.on(path + "?ref=main"); return; } catch (e) { if (e.status !== 404) throw e; }
+    for (let n = 0; ; n++) try { return await this.on(path, {method: "PUT", body: {message: "phone app: alerts on for a phone", branch: "main", content: b64(JSON.stringify(phone, null, 1) + "\n")}}); } catch (e) { if (e.status !== 409 || n > 2) throw e; await wait(1500); }
+  }
+  async dropPhone(id) {
+    const path = `contents/automation/phone/phones/${id}.json`; let got;
+    for (let n = 0; ; n++) try { got = await this.on(path + "?ref=main"); return await this.on(path, {method: "DELETE", body: {message: "phone app: alerts off for a phone [skip ci]", branch: "main", sha: got.sha}}); } catch (e) { if (e.status === 404) return; if (e.status !== 409 || n > 2) throw e; await wait(1500); }
   }
   picture(path) { return this.blob(path, "art-generated"); }
   async jobs() {
@@ -116,7 +163,8 @@ export class Shop {
       if (r.status !== "completed") running.push({name: name(r), since: r.run_started_at, waiting: r.status !== "in_progress"});
       else if (["success", "failure", "timed_out"].includes(r.conclusion) && !seen.has(r.path)) { seen.add(r.path); if (r.conclusion !== "success" && Date.now() - Date.parse(r.updated_at) < 864e5) trouble.push({name: name(r), at: r.updated_at}); }
     }
-    return {running, trouble};
+    const dogs = (await this.on("issues?labels=watchdog&state=open&per_page=5")).flatMap(i => (i.body || "").split("\n").filter(l => l.startsWith("- ")).map(l => ({text: l.slice(2).trim(), at: i.updated_at})));
+    return {running, trouble, dogs};
   }
   // ---- live: what each job is doing this minute, what was just saved, and the newest listings
   async live() {
