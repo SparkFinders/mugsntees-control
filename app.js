@@ -4,7 +4,10 @@ const $ = i => document.getElementById(i), say = t => { $("say").textContent = t
 const el = (tag, ...kids) => { const [t, ...c] = tag.split("."), e = document.createElement(t); if (c.length) e.className = c.join(" "); e.append(...kids.filter(k => k != null && k !== "")); return e; };
 const time = v => new Date(v).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}), num = n => Number(n).toLocaleString(), money = n => "$" + Number(n).toFixed(2);
 const keep = { get: k => { try { return JSON.parse(localStorage.getItem("mt-" + k)); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem("mt-" + k) : localStorage.setItem("mt-" + k, JSON.stringify(v)); return true; } catch { return false; } } };
+// the same app on a phone and on a computer: only the layout (app.css) and a few words differ
+const PC = matchMedia("(hover: hover) and (pointer: fine)").matches, TAP = PC ? "Click" : "Tap", HERE = PC ? "computer" : "phone";
 let shop = null, now = {missing: []}, checked = 0, loading = null, shown = "", tab = "designs";
+const badge = n => { try { (n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.())?.catch(() => {}); } catch {} };   // how many designs wait, on the taskbar icon
 const pics = {}, drafts = keep.get("drafts") || {}, log = keep.get("log") || [];
 
 async function act(what, run) {
@@ -24,8 +27,8 @@ function sure(b, ask, go) {
 async function picture(path, spot, alt) {
   try {
     pics[path] ||= URL.createObjectURL(new Blob([await shop.picture(path)], {type: "image/jpeg"}));
-    const i = el("img"); i.alt = alt; i.src = pics[path]; await i.decode(); spot.replaceWith(i);
-  } catch { spot.textContent = "Couldn't load the picture. Tap to try again."; spot.onclick = () => { spot.onclick = null; delete pics[path]; spot.textContent = "Loading picture"; picture(path, spot, alt); }; }
+    const i = el("img"); i.alt = alt; i.src = pics[path]; await i.decode(); if (PC && spot.closest("article")) { i.tabIndex = 0; i.setAttribute("role", "button"); i.title = "See it larger"; i.onclick = () => zoom(i); i.onkeydown = e => { if (e.key === "Enter") zoom(i); }; } spot.replaceWith(i);
+  } catch { spot.textContent = `Couldn't load the picture. ${TAP} to try again.`; spot.onclick = () => { spot.onclick = null; delete pics[path]; spot.textContent = "Loading picture"; picture(path, spot, alt); }; }
 }
 function card(d) {
   const a = el("article"), main = d.pics.find(p => p[0] === "mockup") || d.pics[0], words = d.words !== "(no words)";
@@ -35,8 +38,8 @@ function card(d) {
   if (d.answer) a.append(el("p.note", "Claude: " + d.answer));
   if (d.choice) a.append(el("p.note", "On hold"));
   const acts = el("div.acts"), name = words ? d.words : d.title, fix = el("button", "Fix this"), no = el("button", "Reject"), yes = el("button.go.wide", "Approve");
-  sure(yes, `Tap again to list it${d.price ? " at " + d.price : ""}`, () => act("Approve " + name, () => shop.decide(d, "Approve")));
-  sure(no, "Tap again to reject", () => act("Reject " + name, () => shop.decide(d, "Reject")));
+  sure(yes, `${TAP} again to list it${d.price ? " at " + d.price : ""}`, () => act("Approve " + name, () => shop.decide(d, "Approve")));
+  sure(no, TAP + " again to reject", () => act("Reject " + name, () => shop.decide(d, "Reject")));
   fix.onclick = () => {
     const w = el("div.wide"), t = el("textarea"), go = el("button.go", "Send note"); t.placeholder = "What should change?"; t.setAttribute("aria-label", "What should change?"); t.value = drafts[d.slug] || "";
     t.oninput = () => { drafts[d.slug] = t.value; keep.set("drafts", drafts); }; go.style.cssText = "width:100%;margin-top:8px";
@@ -62,7 +65,7 @@ function sold(d) {
 function mending(d) {
   const pic = el("div.thumb" + (d.kind === "Mug" ? ".left" : "")), main = d.pics.find(p => p[0] === "mockup") || d.pics[0], name = d.words === "(no words)" ? d.title : d.words, back = el("button", "Put it back");
   if (main) picture(main[1], pic.appendChild(el("div.wait", "")), "");
-  sure(back, "Tap again to put it back", () => act("Put back " + name, () => shop.unfix(d)));
+  sure(back, TAP + " again to put it back", () => act("Put back " + name, () => shop.unfix(d)));
   return el("div.sold", pic, el("div", el("b", name), el("p.busy", "Being fixed"), el("p.small.soft", "You asked: " + d.fix), el("div.links", back)));
 }
 function older(list) { const b = el("button", `Show ${list.length} more`); b.style.cssText = "width:100%;margin-top:14px"; b.onclick = () => b.replaceWith(...list.map(sold)); return b; }
@@ -71,8 +74,8 @@ function draw() {
   const n = now, key = JSON.stringify([n.designs, n.missing.includes("designs")]);
   if ((n.designs || n.missing.includes("designs")) && key !== shown && !$("designs").querySelector("textarea")) {   // never redraw under a note being typed
     shown = key; const all = n.designs || [], list = all.filter(d => !d.state && !d.fixing), mend = all.filter(d => d.fixing), done = all.filter(d => d.state).sort((a, b) => (a.state.shopify && a.state.amazon) - (b.state.shopify && b.state.amazon) || b.state.day.localeCompare(a.state.day)), open = list.length;
-    $("t1").textContent = open > 99 ? "99+" : open; $("t1").hidden = !open; $("t1").parentElement.setAttribute("aria-label", open ? `Designs, ${open} waiting` : "Designs");
-    $("designs").replaceChildren(...(list.length ? list.map(card) : [el("div.empty", ...(n.designs ? [el("b", "Nothing waiting for you"), el("p.soft", "New designs show up here with Approve, Fix this and Reject.")] : [el("b", "Couldn't read the designs"), el("p.soft", "Tap Refresh to try again.")]))]), ...(mend.length ? [el("h2", "Being fixed"), el("p.small.soft", "Claude redraws these while your PC is on. The new version shows up above."), ...mend.map(mending)] : []), ...(done.length ? [el("h2", "Approved"), ...done.slice(0, 8).map(sold), ...(done.length > 8 ? [older(done.slice(8))] : [])] : []));
+    $("t1").textContent = open > 99 ? "99+" : open; $("t1").hidden = !open; badge(open); $("t1").parentElement.setAttribute("aria-label", open ? `Designs, ${open} waiting` : "Designs");
+    $("designs").replaceChildren(...(list.length ? list.map(card) : [el("div.empty", ...(n.designs ? [el("b", "Nothing waiting for you"), el("p.soft", "New designs show up here with Approve, Fix this and Reject.")] : [el("b", "Couldn't read the designs"), el("p.soft", TAP + " Refresh to try again.")]))]), ...(mend.length ? [el("h2", "Being fixed"), el("p.small.soft", "Claude redraws these while your PC is on. The new version shows up above."), ...mend.map(mending)] : []), ...(done.length ? [el("h2", "Approved"), ...done.slice(0, 8).map(sold), ...(done.length > 8 ? [older(done.slice(8))] : [])] : []));
   }
   else if (!n.designs && !$("designs").children.length) $("designs").replaceChildren(el("p.soft", "Getting your designs…"));   // never a blank page
   const out = [], count = (name, x) => { const i = el("i"); i.style.width = Math.min(100, 100 * x.today / x.goal) + "%"; return el("div.count", el("div", el("b", name), el("p", el("strong", num(x.today)), el("span.soft", " of " + num(x.goal)))), el("div.bar", i)); };
@@ -84,9 +87,9 @@ function draw() {
   if (n.running) out.push(el("h2", "Running now"), ...(n.running.length ? n.running.map(r => row(r.name, r.waiting ? "in line" : "since " + time(r.since))) : [el("p.soft", "Nothing right now.")]));
   if (n.next?.length) out.push(el("h2", "Coming up"), ...n.next.map(x => row(x.name, time(x.at))));
   if (n.missing.length) out.push(el("p.note", "Couldn't read: " + n.missing.join(", ") + "."));
-  $("today").replaceChildren(...out); drawTalk();
+  $("today").replaceChildren(...out.reduce((g, x) => { if (x.tagName === "H2" || !g.length) g.push(el("div.group")); g.at(-1).append(x); return g; }, [])); drawTalk();
   if (n.lanes) $("lanes").replaceChildren(...Object.entries(LANES).map(([lane, [name]]) => { const on = n.lanes[lane].on, b = el("button", on ? "Pause" : "Start");
-    sure(b, on ? "Tap again to pause" : "Tap again to start", () => act((on ? "Pause " : "Start ") + name.toLowerCase(), () => shop.turn(lane, !on))); return el("div.row", el("div", el("b", name), el("p" + (on ? ".on" : ".off"), on ? "On" : "Paused")), b); }));
+    sure(b, on ? TAP + " again to pause" : TAP + " again to start", () => act((on ? "Pause " : "Start ") + name.toLowerCase(), () => shop.turn(lane, !on))); return el("div.row", el("div", el("b", name), el("p" + (on ? ".on" : ".off"), on ? "On" : "Paused")), b); }));
   $("log").replaceChildren(...(log.length ? log.slice(0, 8).map(l => el("div.row" + (l.ok ? "" : ".bad"), el("div", el("b", l.what), el("p.small.soft", l.note)), el("span", time(l.at)))) : [el("p.soft", "Nothing yet.")]));
   fresh();
 }
@@ -101,7 +104,7 @@ function drawTalk() {
     const id = "talk-" + t.number, a = el("article.talk", el("p.state." + STATE[t.state][1], STATE[t.state][0]), ...t.talk.map(m => el("div.msg" + (m.claude ? ".claude" : ""), m.text)));
     if (replying === t.number) { const x = draftbox(id, "Your reply"), b = el("button.go", "Send reply"); b.style.cssText = "width:100%;margin-top:8px"; b.onclick = () => sendTalk(id, x, b, "Reply to Claude", () => shop.more(t.number, x.value)); a.append(x, b); setTimeout(() => x.focus()); return a; }
     const r = el("button", t.state === "done" ? "Ask about this again" : t.state === "waiting" ? "Add something" : "Reply"), acts = el("div.acts", r); r.onclick = () => { replying = t.number; drawTalk(); };
-    if (t.state !== "done") { const x = el("button", t.state === "answered" ? "Done with this" : "Cancel"); if (t.state === "answered") x.onclick = async () => { x.disabled = true; await act("Finished a request", async () => { await shop.drop(t.number); return "Moved to done."; }); await load(true); }; else sure(x, "Tap again to cancel", () => act("Cancelled a request", () => shop.drop(t.number))); acts.append(x); }
+    if (t.state !== "done") { const x = el("button", t.state === "answered" ? "Done with this" : "Cancel"); if (t.state === "answered") x.onclick = async () => { x.disabled = true; await act("Finished a request", async () => { await shop.drop(t.number); return "Moved to done."; }); await load(true); }; else sure(x, TAP + " again to cancel", () => act("Cancelled a request", () => shop.drop(t.number))); acts.append(x); }
     a.append(acts); return a;
   }));
 }
@@ -111,19 +114,19 @@ const canAlert = () => "serviceWorker" in navigator && "PushManager" in window &
 const sub = async () => (await navigator.serviceWorker.ready).pushManager.getSubscription();
 const phoneId = async s => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s.endpoint)))].slice(0, 8).map(b => b.toString(16).padStart(2, "0")).join("");
 async function alertsOn() {
-  if (await Notification.requestPermission() !== "granted") throw new Problem("Your phone is blocking alerts for this app. Allow notifications for MugsnTees in your phone's settings, then try again.");
+  if (await Notification.requestPermission() !== "granted") throw new Problem(`Your ${HERE} is blocking alerts for this app. Allow notifications for MugsnTees in your ${PC ? "browser" : "phone"}'s settings, then try again.`);
   const key = await shop.alertKey(), raw = Uint8Array.from(atob(key.replaceAll("-", "+").replaceAll("_", "/")), c => c.charCodeAt(0)), push = (await navigator.serviceWorker.ready).pushManager; let s = await push.getSubscription();
   if (s && String(new Uint8Array(s.options.applicationServerKey || [])) !== String(raw)) { await s.unsubscribe(); s = null; }
-  try { s ||= await push.subscribe({userVisibleOnly: true, applicationServerKey: raw}); } catch { throw new Problem("Your phone couldn't turn on alerts. Check your connection and try again."); }
+  try { s ||= await push.subscribe({userVisibleOnly: true, applicationServerKey: raw}); } catch { throw new Problem(`Your ${HERE} couldn't turn on alerts. Check your connection and try again.`); }
   const j = s.toJSON(); try { await shop.addPhone(await phoneId(s), {endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, added: new Date().toISOString().slice(0, 10)}); } catch (e) { await s.unsubscribe(); throw e; }
   return "Alerts are on. A first one arrives in a few minutes so you know it works.";
 }
-async function alertsOff() { const s = await sub(); if (s) { await shop.dropPhone(await phoneId(s)); await s.unsubscribe(); } return "Alerts are off for this phone."; }
+async function alertsOff() { const s = await sub(); if (s) { await shop.dropPhone(await phoneId(s)); await s.unsubscribe(); } return `Alerts are off for this ${HERE}.`; }
 async function drawAlerts() {
-  const box = $("alerts"); if (!canAlert()) return box.replaceChildren(el("p.soft", "This browser can't show alerts. Open the app from your home screen."));
+  const box = $("alerts"); if (!canAlert()) return box.replaceChildren(el("p.soft", "This browser can't show alerts." + (PC ? "" : " Open the app from your home screen.")));
   const on = Notification.permission === "granted" && !!await sub().catch(() => null), b = el("button" + (on ? "" : ".go"), on ? "Turn off" : "Turn on");
   b.onclick = async () => { b.disabled = true; b.textContent = "Working…"; await act(on ? "Turn off alerts" : "Turn on alerts", on ? alertsOff : alertsOn); drawAlerts(); draw(); };
-  box.replaceChildren(el("div.row", el("div", el("b", "Alerts on this phone"), el("p" + (on ? ".on" : ".off"), on ? "On" : "Off")), b));
+  box.replaceChildren(el("div.row", el("div", el("b", "Alerts on this " + HERE), el("p" + (on ? ".on" : ".off"), on ? "On" : "Off")), b));
 }
 const ago = v => { const m = Math.max(0, Math.round((Date.now() - Date.parse(v)) / 6e4)); return m < 1 ? "just now" : m < 60 ? m + " min ago" : time(v); }, lasts = v => { const m = Math.max(0, Math.floor((Date.now() - Date.parse(v)) / 6e4)); return m < 1 ? "under a minute" : m < 60 ? m + " min" : `${Math.floor(m / 60)} h ${m % 60} min`; };
 let live = null, watching = false, liveAt = 0, tried = 0, known = null, box = null;
@@ -132,7 +135,7 @@ function drawLive() {
   const jobs = l.work.map(w => { const i = el("i"); i.style.width = (w.of ? 100 * w.done / w.of : 0) + "%"; return el("div.count.job", el("div", el("b", w.name), el("span.soft.small", lasts(w.since))), el("p.small", w.step + (w.stepSince && Date.now() - Date.parse(w.stepSince) > 6e4 ? ", " + lasts(w.stepSince) + " so far" : "")), el("div.bar", i)); });
   const top = el("p.pulse", l.work.length ? `${l.work.length} ${l.work.length === 1 ? "job" : "jobs"} working now` : "Nothing is working right now"); if (!l.work.length) top.className = "pulse off";
   const news = l.feed.slice(0, 8).map(f => row(f.text, ago(f.at), isNew(f) ? ".new" : ""));
-  if (!box) { box = {top: el("div"), news: el("div"), pics: el("div")}; $("live").replaceChildren(box.top, box.news, box.pics); }
+  if (!box) { box = {top: el("div"), news: el("div"), pics: el("div.all")}; $("live").replaceChildren(box.top, box.news, box.pics); }
   box.top.replaceChildren(top, ...jobs, ...(l.line.length ? [el("p.small.soft", "In line: " + [...new Set(l.line)].join(", "))] : []), ...(l.stale ? [el("p.note", l.stale)] : []));
   box.news.replaceChildren(el("h2", "Just happened"), ...news); known = new Set(l.feed.map(f => f.id));
   drawNewest();
@@ -148,10 +151,15 @@ function open(l) {
   const pics = el("div.big", ...(l.pics.length ? l.pics.map((_, n) => shot(l, n)) : [el("div.nopic", "No picture yet")]));
   const go = [onAmazon(l), l.product && cat?.store ? link("Open in Shopify", `https://admin.shopify.com/store/${new URL(cat.store).hostname.split(".")[0]}/products/${l.product}`) : "",
     onStore(l)].filter(Boolean);
-  d.replaceChildren(el("div.top", el("p.soft.small", `${KINDS[l.kind]} · listed ${dayOf(l.day)}${l.made ? " at " + time(l.made) : ""}`), shut), pics, name,
-    row("Amazon", l.asin ? "Listed" : l.onAmazon ? "Sent, waiting for its page" : "Not listed"), row("Shopify", l.onShopify ? "Listed" : "Not listed"), el("div.links", ...go));
+  d.className = "item"; d.replaceChildren(el("div.top", el("p.soft.small", `${KINDS[l.kind]} · listed ${dayOf(l.day)}${l.made ? " at " + time(l.made) : ""}`), shut), pics, el("div", name,
+    row("Amazon", l.asin ? "Listed" : l.onAmazon ? "Sent, waiting for its page" : "Not listed"), row("Shopify", l.onShopify ? "Listed" : "Not listed"), el("div.links", ...go)));
   history.pushState({one: 1}, ""); d.showModal(); d.scrollTop = 0;
 }
+function zoom(i) {   // a design, as large as the screen allows
+  const d = $("one"), shut = el("button", "Close"), name = el("h2", i.alt), big = el("img"); name.id = "onename"; big.src = i.src; big.alt = i.alt; shut.onclick = () => history.back();
+  d.className = "look"; d.replaceChildren(el("div.top", name, shut), big); history.pushState({one: 1}, ""); d.showModal();
+}
+$("one").onclick = e => { if (PC && e.target === $("one")) { const r = $("one").getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) history.back(); } };
 addEventListener("hashchange", () => { const t = shop && wanted(); if (t) show(t); });
 addEventListener("popstate", () => { if ($("one").open) $("one").close(); });   // the phone's back button closes it
 $("one").oncancel = e => { e.preventDefault(); history.back(); };
@@ -200,9 +208,9 @@ async function load(again) {
 function show(t) { tab = t; document.querySelectorAll("nav button").forEach(b => { b.setAttribute("aria-selected", b.dataset.tab === t); $(b.dataset.tab).hidden = !shop || b.dataset.tab !== t; }); $("head").textContent = shop ? {designs: "Designs", live: "Live", listings: "Listings", claude: "Ask Claude", today: "Today", controls: "Controls"}[t] : "MugsnTees"; scrollTo(0, 0); if (t === "live" && shop) { if (!live && !$("live").children.length) $("live").replaceChildren(el("p.soft", "Looking at what's running…")); watch(); } if (t === "listings" && shop && !$("grid").children.length) search(); if (t === "controls" && shop) drawAlerts(); }
 function start(s) { shop = s; $("signin").hidden = true; document.querySelector("nav").hidden = $("refresh").hidden = false; say(""); show(tab); draw(); load(); }
 const TABS = ["designs", "live", "listings", "claude", "today", "controls"], wanted = () => { const t = location.hash.slice(1); if (TABS.includes(t)) { history.replaceState(null, "", location.pathname + location.search); return t; } return ""; };   // an alert opens its own tab
-function signout(why) { if (canAlert()) sub().then(s => s?.unsubscribe()).catch(() => {}); now.threads = null; talked = ""; replying = 0; $("threads").replaceChildren(); keep.set("key", null); keep.set("repo", null); shop = null; now = {missing: []}; live = known = box = cat = null; $("grid").replaceChildren(); $("find").value = ""; asked++; shown = ""; checked = 0; for (const p in pics) { URL.revokeObjectURL(pics[p]); delete pics[p]; } for (const i of ["designs", "live", "today", "lanes", "alerts"]) $(i).replaceChildren(); document.querySelector("nav").hidden = $("refresh").hidden = true; $("signin").hidden = false; show("designs"); fresh(); say(why); tell(""); }
+function signout(why) { if (canAlert()) sub().then(s => s?.unsubscribe()).catch(() => {}); now.threads = null; talked = ""; replying = 0; $("threads").replaceChildren(); keep.set("key", null); keep.set("repo", null); shop = null; now = {missing: []}; live = known = box = cat = null; $("grid").replaceChildren(); $("find").value = ""; asked++; shown = ""; checked = 0; for (const p in pics) { URL.revokeObjectURL(pics[p]); delete pics[p]; } for (const i of ["designs", "live", "today", "lanes", "alerts"]) $(i).replaceChildren(); document.querySelector("nav").hidden = $("refresh").hidden = true; $("signin").hidden = false; show("designs"); fresh(); say(why); tell(""); badge(0); }
 
-$("make").href = "https://github.com/settings/personal-access-tokens/new?" + new URLSearchParams({name: "MugsnTees phone app", description: "Approve designs, pause and start listing from my phone.", expires_in: "366", contents: "write", issues: "write", actions: "read"});
+$("make").href = "https://github.com/settings/personal-access-tokens/new?" + new URLSearchParams({name: `MugsnTees ${HERE} app`, description: `Approve designs, pause and start listing from my ${HERE}.`, expires_in: "366", contents: "write", issues: "write", actions: "read"});
 const tell = t => { $("keysay").textContent = t; $("keysay").hidden = !t; if (t) $("keysay").scrollIntoView({block: "center"}); };   // right under the button, never behind the keyboard
 $("keyform").onsubmit = async e => {
   e.preventDefault(); const b = e.target.querySelector("button"), typed = $("key").value, k = typed.match(/github_pat_\w+/)?.[0] || ""; if (b.disabled) return;
@@ -210,15 +218,27 @@ $("keyform").onsubmit = async e => {
   if (!typed.trim()) return tell("The box is empty. Copy the key on GitHub, then press and hold in the box and choose Paste.");
   if (k.length < 40) return tell(typed.includes("ghp_") ? "That's an older kind of key that opens everything. Use the red button above to make one for the shop only." : `That doesn't look like the whole key. It starts with github_pat_ and is about 93 characters long; this has ${typed.trim().length}.`);
   b.disabled = true; b.textContent = "Checking the key…"; tell("");
-  try { const s = await Shop.open(k); $("key").value = ""; const kept = keep.set("key", k) && keep.set("repo", s.repo); start(s); if (!kept) say("This phone won't remember the key, so you'll be asked again next time."); }
+  try { const s = await Shop.open(k); $("key").value = ""; const kept = keep.set("key", k) && keep.set("repo", s.repo); start(s); if (!kept) say("This " + HERE + " won't remember the key, so you'll be asked again next time."); }
   catch (x) { tell(x instanceof Problem ? x.message : "Couldn't check the key: " + String(x?.message || x).slice(0, 120)); }
   b.disabled = false; b.textContent = "Open the app";
 };
 $("key").oninput = () => { if (/github_pat_\w{60,}/.test($("key").value)) $("keyform").requestSubmit(); };   // a pasted key opens the app by itself
 document.querySelectorAll("nav button").forEach(b => { b.onclick = () => show(b.dataset.tab); });
 $("refresh").onclick = async () => { $("refresh").disabled = true; say(""); await Promise.all([load(), watch(), tab === "listings" ? search() : 0]); $("refresh").disabled = false; };
-{ const b = $("out"); let t = 0; b.onclick = () => { if (!t) { b.textContent = "Tap again to remove it"; t = setTimeout(() => { t = 0; b.textContent = "Remove the key from this phone"; }, 5000); return; } clearTimeout(t); t = 0; b.textContent = "Remove the key from this phone"; signout("Removed. To stop the key for good, delete it on GitHub too."); }; }
+{ const b = $("out"); let t = 0; b.onclick = () => { if (!t) { b.textContent = TAP + " again to remove it"; t = setTimeout(() => { t = 0; b.textContent = "Remove the key from this " + HERE; }, 5000); return; } clearTimeout(t); t = 0; b.textContent = "Remove the key from this " + HERE; signout("Removed. To stop the key for good, delete it on GitHub too."); }; }
 const due = () => { if (shop && document.visibilityState === "visible" && !loading && Date.now() - checked > 12e4) load(); fresh(); };
 setInterval(due, 30000); document.addEventListener("visibilitychange", due);
 if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js").catch(() => {}); navigator.serviceWorker.onmessage = e => { if (shop && TABS.includes(e.data?.tab)) { if ($("one").open) history.back(); show(e.data.tab); load(true); } }; }
 { const k = keep.get("key"), r = keep.get("repo"); if (k && r) { tab = wanted() || tab; start(new Shop(k, r)); } else { $("signin").hidden = false; show("designs"); } }
+// ---- on a computer
+if (PC) {
+  for (const e of document.querySelectorAll("[data-pc]")) e.textContent = e.dataset.pc;
+  let ask = null; const b = $("install");
+  addEventListener("beforeinstallprompt", e => { e.preventDefault(); ask = e; b.hidden = false; });
+  addEventListener("appinstalled", () => { b.hidden = true; });
+  b.onclick = async () => { if (!ask) return; b.hidden = true; const a = ask; ask = null; await a.prompt(); };
+  addEventListener("keydown", e => {   // 1 to 6 open the tabs, / starts a search
+    if (!shop || $("one").open || e.ctrlKey || e.altKey || e.metaKey || e.target.closest("input,textarea")) return;
+    if (TABS[e.key - 1]) show(TABS[e.key - 1]); else if (e.key === "/") { e.preventDefault(); show("listings"); $("find").focus(); }
+  });
+}

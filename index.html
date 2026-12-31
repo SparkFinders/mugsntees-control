@@ -6,14 +6,14 @@
 <title>MugsnTees</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="app.css"></head><body>
-<header><div><h1 id="head">MugsnTees</h1><p id="fresh" class="soft small"></p></div><button id="refresh" hidden>Refresh</button></header>
+<header><div><h1 id="head">MugsnTees</h1><p id="fresh" class="soft small"></p></div><button id="install" class="go" hidden>Install on this computer</button><button id="refresh" hidden>Refresh</button></header>
 <main><p id="say" class="small" role="status"></p>
 <section id="signin" hidden>
-  <p>This app needs your own GitHub key. It works on one project only, stays on this phone, and you can delete it on GitHub at any time.</p>
+  <p>This app needs your own GitHub key. It works on one project only, stays on this <span data-pc="computer">phone</span>, and you can delete it on GitHub at any time.</p>
   <ol>
     <li><a class="btn go" id="make" target="_blank" rel="noopener noreferrer">Make the key on GitHub</a></li>
     <li>Under <b>Repository access</b> choose <b>Only select repositories</b>, then pick the shop's project. The rest is filled in.</li>
-    <li>Tap <b>Generate token</b> and copy it.</li>
+    <li><span data-pc="Click">Tap</span> <b>Generate token</b> and copy it.</li>
     <li>Paste it below. The app opens by itself.</li>
   </ol>
   <form id="keyform"><label for="key">Your GitHub key</label><input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…"><button class="go" style="width:100%">Open the app</button><p id="keysay" class="note" role="alert" hidden></p></form>
@@ -32,12 +32,12 @@
 </section>
 <section id="today" hidden></section>
 <section id="controls" hidden>
-  <h2>Listing</h2><div id="lanes"></div>
+  <div class="group"><h2>Listing</h2><div id="lanes"></div>
   <p class="small soft" style="margin-top:10px">Pausing white mugs also holds the black ones. Blankets need no switch: none is listed until you approve it. The same goes for picture mugs.</p>
-  <h2>Alerts</h2><div id="alerts"></div>
+  </div><div class="group"><h2>Alerts</h2><div id="alerts"></div>
   <p class="small soft" style="margin-top:10px">You hear when designs are ready, when something breaks, and when Claude answers. If the GEEKOM itself is off, GitHub emails you instead.</p>
-  <h2>What you did</h2><div id="log"></div>
-  <h2>This phone</h2><button id="out" style="width:100%">Remove the key from this phone</button>
+  </div><div class="group"><h2>What you did</h2><div id="log"></div>
+  </div><div class="group"><h2 data-pc="This computer">This phone</h2><button id="out" style="width:100%" data-pc="Remove the key from this computer">Remove the key from this phone</button></div>
 </section></main>
 <dialog id="one" aria-labelledby="onename"></dialog>
 <nav role="tablist" hidden>
