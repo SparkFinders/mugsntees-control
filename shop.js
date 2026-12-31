@@ -78,7 +78,7 @@ export class Shop {
   async fix(d, words) {
     const note = clean(words.replace(/\s+/g, " ")).slice(0, 1000); if (!note) throw new Problem("Write what to fix first.");
     const i = await this.review(d); await this.on(`issues/${i.number}/comments`, {method: "POST", body: {body: `${FIX} \`${d.slug}\`: ${note}`}});
-    return "Taken off your list to be fixed. The new version comes back here for you to approve.";
+    return "Off your list. Claude starts on it within about 10 minutes if your PC is on, and the new version comes back here.";
   }
   // the owner changed their mind: their own note goes away, and the design is back as it was
   async unfix(d) { for (const id of d.fixing) try { await this.on(`issues/comments/${Number(id)}`, {method: "DELETE"}); } catch (e) { if (e.status !== 404) throw e; } return "It's back on your list."; }

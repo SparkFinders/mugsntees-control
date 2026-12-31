@@ -68,6 +68,10 @@ function mending(d) {
   sure(back, TAP + " again to put it back", () => act("Put back " + name, () => shop.unfix(d)));
   return el("div.sold", pic, el("div", el("b", name), el("p.busy", "Being fixed"), el("p.small.soft", "You asked: " + d.fix), el("div.links", back)));
 }
+function fixing(list) {   // out of the way: one line at the bottom until the new versions are drawn
+  const d = el("details.mend", el("summary", `${list.length} being fixed`)); d.open = !!$("designs").querySelector(".mend")?.open;
+  d.append(el("p.small.soft", "Claude redraws these while your PC and its Claude app are on. Each new version goes to the top of this list."), ...list.map(mending)); return d;
+}
 function older(list) { const b = el("button", `Show ${list.length} more`); b.style.cssText = "width:100%;margin-top:14px"; b.onclick = () => b.replaceWith(...list.map(sold)); return b; }
 const row = (a, b, cls = "") => el("div.row" + cls, el("b", a), el("span", b));
 function draw() {
@@ -75,7 +79,7 @@ function draw() {
   if ((n.designs || n.missing.includes("designs")) && key !== shown && !$("designs").querySelector("textarea")) {   // never redraw under a note being typed
     shown = key; const all = n.designs || [], list = all.filter(d => !d.state && !d.fixing), mend = all.filter(d => d.fixing), done = all.filter(d => d.state).sort((a, b) => (a.state.shopify && a.state.amazon) - (b.state.shopify && b.state.amazon) || b.state.day.localeCompare(a.state.day)), open = list.length;
     $("t1").textContent = open > 99 ? "99+" : open; $("t1").hidden = !open; badge(open); $("t1").parentElement.setAttribute("aria-label", open ? `Designs, ${open} waiting` : "Designs");
-    $("designs").replaceChildren(...(list.length ? list.map(card) : [el("div.empty", ...(n.designs ? [el("b", "Nothing waiting for you"), el("p.soft", "New designs show up here with Approve, Fix this and Reject.")] : [el("b", "Couldn't read the designs"), el("p.soft", TAP + " Refresh to try again.")]))]), ...(mend.length ? [el("h2", "Being fixed"), el("p.small.soft", "Claude redraws these while your PC is on. The new version shows up above."), ...mend.map(mending)] : []), ...(done.length ? [el("h2", "Approved"), ...done.slice(0, 8).map(sold), ...(done.length > 8 ? [older(done.slice(8))] : [])] : []));
+    $("designs").replaceChildren(...(list.length ? list.map(card) : [el("div.empty", ...(n.designs ? [el("b", "Nothing waiting for you"), el("p.soft", "New designs show up here with Approve, Fix this and Reject.")] : [el("b", "Couldn't read the designs"), el("p.soft", TAP + " Refresh to try again.")]))]), ...(done.length ? [el("h2", "Approved"), ...done.slice(0, 8).map(sold), ...(done.length > 8 ? [older(done.slice(8))] : [])] : []), ...(mend.length ? [fixing(mend)] : []));
   }
   else if (!n.designs && !$("designs").children.length) $("designs").replaceChildren(el("p.soft", "Getting your designs…"));   // never a blank page
   const out = [], count = (name, x) => { const i = el("i"); i.style.width = Math.min(100, 100 * x.today / x.goal) + "%"; return el("div.count", el("div", el("b", name), el("p", el("strong", num(x.today)), el("span.soft", " of " + num(x.goal)))), el("div.bar", i)); };
