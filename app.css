@@ -87,3 +87,8 @@ dialog.look{width:fit-content;max-width:94vw}dialog.look h2{margin:0}
 .look>img{display:block;max-width:100%;max-height:calc(90dvh - 120px);margin:auto;border-radius:14px}
 @media(hover:hover) and (pointer:fine){button,.btn,summary{cursor:pointer}button:hover:not(:disabled),.btn:hover{border-color:var(--soft)}nav button:hover{background:var(--panel)}.tile:hover img{opacity:.88}}
 .mend{margin-top:26px;border-top:1px solid var(--line);padding-top:6px}.mend>summary{font-weight:600;padding:12px 0;color:var(--soft)}
+
+#plan:not(:empty){border-bottom:1px solid var(--line);padding-bottom:22px;margin-bottom:22px}#plan>h2{margin-top:10px}.lead{font-size:18px;line-height:1.45}
+.kind{font-size:14px;font-weight:650;color:var(--soft)}.ideas h3{font-size:19px;margin:2px 0 6px}.ideas article{padding:16px 0 20px}
+#plan summary{font-weight:600;padding:10px 0;min-height:44px}#plan details p+p{margin-top:8px}.trend{padding:10px 0 14px;border-bottom:1px solid var(--line)}.trend a{color:inherit}
+@media(min-width:900px){.ideas{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:20px;align-items:start;margin-top:16px}.ideas article{border:1px solid var(--line);border-radius:18px;padding:16px 18px 18px}.lead{max-width:760px}.trendlist{columns:2 380px;column-gap:48px}}

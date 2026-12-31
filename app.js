@@ -61,6 +61,26 @@ function sold(d) {
   if (s.shopify || s.amazon) shop.found(d).then(l => { cat ||= shop.cat; if (!l) return links.append(el("p.small.soft", "Store links show up here soon.")); const am = onAmazon(l, "Amazon", false); links.append(...[am, onStore(l, "Shopify")].filter(Boolean)); if (s.amazon && !am) links.append(el("p.small.soft", "Amazon is still making its page. The link shows up here.")); }).catch(() => links.append(el("p.small.soft", "Couldn't load the store links.")));
   return el("div.sold", pic, el("div", el("b", name), el("p." + say[2], say[0]), el("p.small.soft", say[1]), links));
 }
+// the daily trend report: ideas first, then what they are based on
+const TYPE = {improve: "Improve", expand: "Expand", new: "Try something new"}, SIGN = {strong: "Strong sign", some: "Good sign", early: "Early sign"}, WHAT = {item: "Selling now", product: "Products", subject: "Subjects", style: "Styles", font: "Fonts", colour: "Colors", saying: "Sayings", price: "Prices"};
+let planned = "";
+const told = id => { for (const t of now.threads || []) { const m = t.talk[0].text.match(/^(Do this|Not this one) from the plan \((.{12})\)/); if (m && m[2] === id) return m[1] === "Do this" ? {yes: true, state: t.state} : {yes: false}; } return null; };
+function idea(p) {
+  const a = el("article", el("p.kind", TYPE[p.type] || ""), el("h3", p.title), el("p", p.why)), more = el("details", el("summary", "What Claude would do"), el("p", p.steps), el("p.small.soft", "How we know it worked: " + p.measure), el("p.small.soft", "Cost: " + p.cost)), said = told(p.id);
+  a.append(more);
+  if (said) a.append(el("p.note", !said.yes ? "You said no to this one." : said.state === "answered" || said.state === "done" ? "You said yes. Claude answered in the Claude tab." : said.state === "working" ? "You said yes. Claude is on it now." : "You said yes. Claude starts when your PC is on."));
+  else { const acts = el("div.acts"), yes = el("button.go", "Do this"), no = el("button", "Not this one"); sure(yes, TAP + " again to start it", () => act("Do: " + p.title, () => shop.reply(p, true))); sure(no, TAP + " again to skip it", () => act("Skip: " + p.title, () => shop.reply(p, false))); acts.append(yes, no); a.append(acts); }
+  return a;
+}
+function drawPlan() {
+  const d = now.plan, key = d ? JSON.stringify([d, d.plan.map(p => told(p.id))]) : ""; if (key === planned) return; planned = key;
+  if (!d) return $("plan").replaceChildren();
+  const old = [...$("plan").querySelectorAll("details")].map(x => x.open), trend = t => el("div.trend", el("b", t.name), el("p.small." + (t.strength === "strong" ? "on" : "soft"), SIGN[t.strength] || ""), el("p", t.why), el("p.small.soft", "Seen on ", ...t.sources.flatMap((s, i) => { const a = /^https:\/\//.test(s.url || "") ? el("a", s.site) : s.site; if (a.tagName) { a.href = s.url; a.target = "_blank"; a.rel = "noopener noreferrer"; } return [i ? ", " : "", a, s.note ? ` (${s.note})` : ""]; })));
+  const kinds = Object.keys(WHAT).filter(k => d.trends.some(t => t.kind === k)), [y, m, n] = d.date.split("-");
+  $("plan").replaceChildren(el("h2", "Plan for " + new Date(y, m - 1, n).toLocaleDateString([], {weekday: "long", month: "long", day: "numeric"})), el("p.lead", d.headline), el("div.ideas", ...d.plan.map(idea)),
+    el("details.trends", el("summary", `What's selling and trending (${d.trends.length})`), el("div.trendlist", ...kinds.map(k => el("div.group", el("h2", WHAT[k]), ...d.trends.filter(t => t.kind === k).map(trend)))), d.honest ? el("p.note", "Not certain: " + d.honest) : ""));
+  [...$("plan").querySelectorAll("details")].forEach((x, i) => { x.open = !!old[i]; });
+}
 // sent back with a note: off the list until the new version is drawn
 function mending(d) {
   const pic = el("div.thumb" + (d.kind === "Mug" ? ".left" : "")), main = d.pics.find(p => p[0] === "mockup") || d.pics[0], name = d.words === "(no words)" ? d.title : d.words, back = el("button", "Put it back");
@@ -82,7 +102,7 @@ function draw() {
     $("designs").replaceChildren(...(list.length ? list.map(card) : [el("div.empty", ...(n.designs ? [el("b", "Nothing waiting for you"), el("p.soft", "New designs show up here with Approve, Fix this and Reject.")] : [el("b", "Couldn't read the designs"), el("p.soft", TAP + " Refresh to try again.")]))]), ...(done.length ? [el("h2", "Approved"), ...done.slice(0, 8).map(sold), ...(done.length > 8 ? [older(done.slice(8))] : [])] : []), ...(mend.length ? [fixing(mend)] : []));
   }
   else if (!n.designs && !$("designs").children.length) $("designs").replaceChildren(el("p.soft", "Getting your designs…"));   // never a blank page
-  const out = [], count = (name, x) => { const i = el("i"); i.style.width = Math.min(100, 100 * x.today / x.goal) + "%"; return el("div.count", el("div", el("b", name), el("p", el("strong", num(x.today)), el("span.soft", " of " + num(x.goal)))), el("div.bar", i)); };
+  drawPlan(); const out = [], count = (name, x) => { const i = el("i"); i.style.width = Math.min(100, 100 * x.today / x.goal) + "%"; return el("div.count", el("div", el("b", name), el("p", el("strong", num(x.today)), el("span.soft", " of " + num(x.goal)))), el("div.bar", i)); };
   if (n.lanes) {
     const o = x => `${x.orders} · ${money(x.sales)}`, used = x => `${num(x[0])} of ${num(x[1])} used`;
     out.push(el("h2", "Listed today"), count("White mugs", n.lanes.white), count("Black mug sayings", n.lanes.black), row("Blankets", num(n.blankets)), el("h2", "Orders, both stores"), row("Today", o(n.orders.today)), row("Last 7 days", o(n.orders.week)), el("h2", "Room left"), row("Amazon this week", used(n.week)), row("Shopify", used(n.shopify)));
@@ -203,16 +223,16 @@ async function load(again) {
   const s = shop, next = {missing: []}; let gone = false;
   loading = (async () => {
     const part = async (name, fn) => { try { Object.assign(next, await fn()); } catch (e) { next.missing.push(name); if (e.status === 401) gone = true; else if (e instanceof Problem) say(e.message); } };   // one part that can't be read must not blank the app
-    await Promise.all([part("designs", async () => { const designs = await s.designs(); if (s === shop) { now = {...now, designs, missing: now.missing.filter(m => m !== "designs")}; draw(); } return {designs}; }), part("numbers", () => s.numbers()), part("requests", async () => ({threads: await s.threads()})), part("jobs", () => s.jobs()), part("what's next", async () => ({next: await s.next()}))]);
+    await Promise.all([part("designs", async () => { const designs = await s.designs(); if (s === shop) { now = {...now, designs, missing: now.missing.filter(m => m !== "designs")}; draw(); } return {designs}; }), part("numbers", () => s.numbers()), part("requests", async () => ({threads: await s.threads()})), part("the plan", () => s.plan()), part("jobs", () => s.jobs()), part("what's next", async () => ({next: await s.next()}))]);
   })();
   fresh(); await loading; loading = null; if (s !== shop) return;
   if (gone) return signout("GitHub no longer accepts this key. Make a new one.");
-  if (next.missing.length < 5) checked = Date.now(); now = {...now, ...next}; draw();
+  if (next.missing.length < 6) checked = Date.now(); now = {...now, ...next}; draw();
 }
-function show(t) { tab = t; document.querySelectorAll("nav button").forEach(b => { b.setAttribute("aria-selected", b.dataset.tab === t); $(b.dataset.tab).hidden = !shop || b.dataset.tab !== t; }); $("head").textContent = shop ? {designs: "Designs", live: "Live", listings: "Listings", claude: "Ask Claude", today: "Today", controls: "Controls"}[t] : "MugsnTees"; scrollTo(0, 0); if (t === "live" && shop) { if (!live && !$("live").children.length) $("live").replaceChildren(el("p.soft", "Looking at what's running…")); watch(); } if (t === "listings" && shop && !$("grid").children.length) search(); if (t === "controls" && shop) drawAlerts(); }
+function show(t) { tab = t; document.querySelectorAll("nav button").forEach(b => { b.setAttribute("aria-selected", b.dataset.tab === t); $(b.dataset.tab).hidden = !shop || b.dataset.tab !== t; }); $("plan").hidden = $("today").hidden; $("head").textContent = shop ? {designs: "Designs", live: "Live", listings: "Listings", claude: "Ask Claude", today: "Today", controls: "Controls"}[t] : "MugsnTees"; scrollTo(0, 0); if (t === "live" && shop) { if (!live && !$("live").children.length) $("live").replaceChildren(el("p.soft", "Looking at what's running…")); watch(); } if (t === "listings" && shop && !$("grid").children.length) search(); if (t === "controls" && shop) drawAlerts(); }
 function start(s) { shop = s; $("signin").hidden = true; document.querySelector("nav").hidden = $("refresh").hidden = false; say(""); show(tab); draw(); load(); }
 const TABS = ["designs", "live", "listings", "claude", "today", "controls"], wanted = () => { const t = location.hash.slice(1); if (TABS.includes(t)) { history.replaceState(null, "", location.pathname + location.search); return t; } return ""; };   // an alert opens its own tab
-function signout(why) { if (canAlert()) sub().then(s => s?.unsubscribe()).catch(() => {}); now.threads = null; talked = ""; replying = 0; $("threads").replaceChildren(); keep.set("key", null); keep.set("repo", null); shop = null; now = {missing: []}; live = known = box = cat = null; $("grid").replaceChildren(); $("find").value = ""; asked++; shown = ""; checked = 0; for (const p in pics) { URL.revokeObjectURL(pics[p]); delete pics[p]; } for (const i of ["designs", "live", "today", "lanes", "alerts"]) $(i).replaceChildren(); document.querySelector("nav").hidden = $("refresh").hidden = true; $("signin").hidden = false; show("designs"); fresh(); say(why); tell(""); badge(0); }
+function signout(why) { if (canAlert()) sub().then(s => s?.unsubscribe()).catch(() => {}); now.threads = null; talked = ""; replying = 0; $("threads").replaceChildren(); keep.set("key", null); keep.set("repo", null); shop = null; now = {missing: []}; live = known = box = cat = null; $("grid").replaceChildren(); $("find").value = ""; asked++; shown = ""; checked = 0; for (const p in pics) { URL.revokeObjectURL(pics[p]); delete pics[p]; } planned = ""; for (const i of ["designs", "live", "plan", "today", "lanes", "alerts"]) $(i).replaceChildren(); document.querySelector("nav").hidden = $("refresh").hidden = true; $("signin").hidden = false; show("designs"); fresh(); say(why); tell(""); badge(0); }
 
 $("make").href = "https://github.com/settings/personal-access-tokens/new?" + new URLSearchParams({name: `MugsnTees ${HERE} app`, description: `Approve designs, pause and start listing from my ${HERE}.`, expires_in: "366", contents: "write", issues: "write", actions: "read"});
 const tell = t => { $("keysay").textContent = t; $("keysay").hidden = !t; if (t) $("keysay").scrollIntoView({block: "center"}); };   // right under the button, never behind the keyboard

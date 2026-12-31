@@ -18,7 +18,7 @@ const SAVES = [[/^shopify photos/, "New photos on Shopify"], [/^shopify sync/, "
 const words = (list, t) => { const f = list.find(([r]) => r.test(t)); return f && f[1].replace(/\$(\d)/g, (_, n) => t.match(f[0])[n]); };
 const QUIET = ["GEEKOM clock", "GEEKOM disk space", "POD automation", "Phone alerts"];
 const SOON = {"lister-kickoff": "First mugs of the day", "review-lane": "Mug review", "funny-writer": "Writing new sayings", "daily-review": "Daily quality review", "shirt-writer": "Writing shirts",
-  "market-scan": "Market scan", "weekly-review": "Weekly sales review", "handling-time": "Checking 5-day handling", "blanket-director": "Picking blanket art", "black-lane": "Next black mugs"};
+  "market-scan": "Market scan", "weekly-review": "Weekly sales review", "trend-report": "Your daily plan", "handling-time": "Checking 5-day handling", "blanket-director": "Picking blanket art", "black-lane": "Next black mugs"};
 export class Problem extends Error {}
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b64 = t => { let s = ""; for (const b of new TextEncoder().encode(t)) s += String.fromCharCode(b); return btoa(s); };
@@ -144,6 +144,14 @@ export class Shop {
     const t = clean(words).slice(0, 4000); if (!t) throw new Problem("Write your reply first.");
     await this.on(`issues/${Number(number)}/comments`, {method: "POST", body: {body: t}}); await this.on(`issues/${Number(number)}`, {method: "PATCH", body: {state: "open"}});
     return "Sent. It waits in line until your PC is on.";
+  }
+  // ---- the daily trend report: a yes goes to Claude like any request, a no is only written down so it isn't suggested again
+  async plan() { try { return {plan: await this.json("amazon/trend_report.json")}; } catch (e) { if (e.status === 404) return {plan: null}; throw e; } }
+  async reply(p, yes) {
+    if (!/^\d{4}-\d\d-\d\d-[a-e]$/.test(p.id)) throw new Problem("This idea can't be sent. Refresh and try again.");
+    const i = await this.on("issues", {method: "POST", body: {title: "App: " + (yes ? "Plan: " : "Not now: ") + clean(p.title).slice(0, 70), body: (yes ? "Do this from the plan" : "Not this one from the plan") + ` (${p.id}): ${clean(p.title)}` + (yes ? `\n\nWhat to do: ${clean(p.steps)}\n\nHow we know it worked: ${clean(p.measure)}` : ""), labels: ["app-request"]}});
+    if (!yes) await this.on(`issues/${Number(i.number)}`, {method: "PATCH", body: {state: "closed", state_reason: "not_planned"}});
+    return yes ? "Sent to Claude. It starts when your PC is on, and answers in the Claude tab." : "Noted. It won't be suggested again.";
   }
   async drop(number) { await this.on(`issues/${Number(number)}`, {method: "PATCH", body: {state: "closed", state_reason: "not_planned"}}); return "Taken out of the line."; }
   // ---- phone alerts: the shop sends them, this only gives it the phone's address
